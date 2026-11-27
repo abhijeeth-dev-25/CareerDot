@@ -1,4 +1,6 @@
 import { CareerDotStorageError } from './errors';
+import { STORAGE_KEYS } from './keys';
+import { SCHEMA_MIGRATIONS } from './migrations';
 import {
   BACKUP_FORMAT_ID,
   CURRENT_SCHEMA_VERSION,
@@ -82,7 +84,41 @@ export function parseAndPreviewBackup(rawJson: string): ParsedBackupResult {
     );
   }
 
-  const parsed = CareerDotBackupV1Schema.safeParse(decoded);
+  let candidate: unknown = decoded;
+  if (
+    record['schemaVersion'] === 1 &&
+    typeof record['data'] === 'object' &&
+    record['data'] !== null &&
+    !Array.isArray(record['data'])
+  ) {
+    const rawData = record['data'] as Record<string, unknown>;
+    const step = SCHEMA_MIGRATIONS[1];
+    if (step) {
+      const migratedState = step(
+        {
+          [STORAGE_KEYS.SETTINGS]: rawData['settings'],
+          [STORAGE_KEYS.PROFILE]: rawData['profile'],
+          [STORAGE_KEYS.RADAR]: rawData['radar'],
+          [STORAGE_KEYS.SCHEDULER]: rawData['scheduler'],
+          [STORAGE_KEYS.TRACKER]: rawData['tracker'],
+        },
+        new Date(),
+      );
+      candidate = {
+        ...record,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        data: {
+          settings: migratedState[STORAGE_KEYS.SETTINGS],
+          profile: migratedState[STORAGE_KEYS.PROFILE],
+          radar: migratedState[STORAGE_KEYS.RADAR],
+          scheduler: migratedState[STORAGE_KEYS.SCHEDULER],
+          tracker: migratedState[STORAGE_KEYS.TRACKER],
+        },
+      };
+    }
+  }
+
+  const parsed = CareerDotBackupV1Schema.safeParse(candidate);
   if (!parsed.success) {
     const firstIssue = parsed.error.issues[0];
     const detail = firstIssue

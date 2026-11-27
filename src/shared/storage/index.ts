@@ -11,7 +11,15 @@ export {
   type BackupImportPreview,
   type ParsedBackupResult,
 } from './backup';
-export { StorageController } from './controller';
+export {
+  StorageController,
+  type ApplyRecoveryOptions,
+  type ClaimExecutionResult,
+  type CreateScheduleInput,
+  type RecoveryPlan,
+  type SkipExecutionResult,
+  type UpdateScheduleInput,
+} from './controller';
 export {
   CareerDotStorageError,
   normalizeStorageError,
@@ -54,6 +62,7 @@ export {
   IsoTimestampSchema,
   JobOpportunitySchema,
   JobSourceSchema,
+  MAX_COMPLETED_EXECUTION_KEYS,
   MAX_EXECUTION_LOGS,
   MAX_IMPORT_FILE_BYTES,
   MAX_PROFILE_SNAPSHOTS,
@@ -73,6 +82,7 @@ export {
   SchedulerCollectionSchema,
   SchemaMetaSchema,
   TrackerCollectionSchema,
+  TriggerSourceSchema,
   UserSettingsSchema,
   WorkspaceDataSchema,
   createDefaultMeta,
@@ -97,6 +107,7 @@ export {
   type SchedulerCollection,
   type SchemaMeta,
   type TrackerCollection,
+  type TriggerSource,
   type UserSettings,
   type WorkspaceData,
 } from './schemas';

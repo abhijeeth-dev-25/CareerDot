@@ -12,7 +12,7 @@ export default defineConfig({
       'Local-first placement assistant for profile maintenance, job radar, scheduling, and application tracking.',
     version: '0.1.0',
     minimum_chrome_version: '114',
-    permissions: ['storage'],
+    permissions: ['storage', 'alarms', 'notifications'],
     icons: {
       16: 'icons/icon-16.png',
       32: 'icons/icon-32.png',

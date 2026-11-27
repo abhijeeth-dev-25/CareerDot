@@ -22,9 +22,51 @@ export type MigrationStep = (state: Record<string, unknown>, now: Date) => Recor
 
 /**
  * Registry of sequential schema migrations keyed by source version.
- * Example: `1: migrateV1ToV2` when schemaVersion 2 is introduced in a future phase.
  */
-export const SCHEMA_MIGRATIONS: Record<number, MigrationStep> = {};
+export const SCHEMA_MIGRATIONS: Record<number, MigrationStep> = {
+  1: (state) => {
+    const rawScheduler =
+      (state[STORAGE_KEYS.SCHEDULER] as Record<string, unknown> | undefined) ?? {};
+    const rawTasks = Array.isArray(rawScheduler['tasks']) ? rawScheduler['tasks'] : [];
+    const rawLogs = Array.isArray(rawScheduler['logs']) ? rawScheduler['logs'] : [];
+
+    const tasks = rawTasks.map((t) => {
+      const task = t as Record<string, unknown>;
+      return {
+        ...task,
+        notificationsEnabled:
+          typeof task['notificationsEnabled'] === 'boolean' ? task['notificationsEnabled'] : true,
+      };
+    });
+
+    const logs = rawLogs.map((l) => {
+      const log = l as Record<string, unknown>;
+      return {
+        ...log,
+        taskName: typeof log['taskName'] === 'string' ? log['taskName'] : 'Scheduled Reminder',
+        triggerSource:
+          log['triggerSource'] === 'manual' || log['triggerSource'] === 'recovery'
+            ? log['triggerSource']
+            : 'scheduled',
+        scheduledFor:
+          typeof log['scheduledFor'] === 'string' ? log['scheduledFor'] : log['startedAt'],
+      };
+    });
+
+    const completedKeys = Array.isArray(rawScheduler['completedKeys'])
+      ? rawScheduler['completedKeys']
+      : [];
+
+    return {
+      ...state,
+      [STORAGE_KEYS.SCHEDULER]: {
+        tasks,
+        logs,
+        completedKeys,
+      },
+    };
+  },
+};
 
 export interface InitializeStorageOptions {
   legacyTheme?: ThemePreference | undefined;
@@ -304,6 +346,10 @@ export async function initializeOrMigrateStorage(
     schemaVersion: targetVersion,
     installedAt: meta.installedAt,
     lastMigratedAt: now.toISOString(),
+    ...(meta.legacyThemeChecked !== undefined
+      ? { legacyThemeChecked: meta.legacyThemeChecked }
+      : {}),
+    workspaceEpoch: meta.workspaceEpoch ?? crypto.randomUUID(),
   };
 
   await adapter.set({

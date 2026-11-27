@@ -87,7 +87,7 @@ describe('Phase 03 reliability & security regressions', () => {
       },
       [STORAGE_KEYS.PROFILE]: { draft: null, snapshots: [] },
       [STORAGE_KEYS.RADAR]: { savedSearches: [], jobs: [] },
-      [STORAGE_KEYS.SCHEDULER]: { tasks: [], logs: [] },
+      [STORAGE_KEYS.SCHEDULER]: { tasks: [], logs: [], completedKeys: [] },
       [STORAGE_KEYS.TRACKER]: { applications: [] },
     });
 
@@ -124,7 +124,7 @@ describe('Phase 03 reliability & security regressions', () => {
         },
         [STORAGE_KEYS.PROFILE]: { draft: null, snapshots: [] },
         [STORAGE_KEYS.RADAR]: { savedSearches: [], jobs: [] },
-        [STORAGE_KEYS.SCHEDULER]: { tasks: [], logs: [] },
+        [STORAGE_KEYS.SCHEDULER]: { tasks: [], logs: [], completedKeys: [] },
         [STORAGE_KEYS.TRACKER]: { applications: [] },
       },
     });
@@ -198,6 +198,7 @@ describe('Phase 03 reliability & security regressions', () => {
             name: 'Review',
             kind: 'profile_review' as const,
             enabled: true,
+            notificationsEnabled: true,
             weekdays: [1, 1],
             timeOfDay: '09:00',
             missedRunPolicy: 'mark_missed' as const,
@@ -206,6 +207,7 @@ describe('Phase 03 reliability & security regressions', () => {
           },
         ],
         logs: [],
+        completedKeys: [],
       },
       tracker: {
         applications: [
@@ -243,6 +245,7 @@ describe('Phase 03 reliability & security regressions', () => {
       name: 'Weekly Check',
       kind: 'profile_review',
       enabled: true,
+      notificationsEnabled: true,
       weekdays: [1, 4],
       timeOfDay: '09:30',
       missedRunPolicy: 'mark_missed',

@@ -46,7 +46,7 @@ describe('Phase 03 final prerequisites', () => {
       },
       [STORAGE_KEYS.PROFILE]: { draft: null, snapshots: [] },
       [STORAGE_KEYS.RADAR]: { savedSearches: [], jobs: [] },
-      [STORAGE_KEYS.SCHEDULER]: { tasks: [], logs: [] },
+      [STORAGE_KEYS.SCHEDULER]: { tasks: [], logs: [], completedKeys: [] },
       [STORAGE_KEYS.TRACKER]: { applications: [] },
       // Stale v1 marker left behind from an older version
       [PRE_MIGRATION_BACKUP_KEY]: {

@@ -12,6 +12,11 @@ import {
   ShieldCheck,
   Sun,
 } from 'lucide-react';
+import { formatLocalDateTime } from '@/src/features/scheduler/recurrence';
+import {
+  getUpcomingReminders,
+  useSchedulerState,
+} from '@/src/features/scheduler/useSchedulerState';
 import { sendPing, type PongResponse } from '@/src/shared/messaging/ping';
 import { buildDashboardUrl, type DashboardSection } from '@/src/shared/navigation/sections';
 import { useTheme } from '@/src/shared/theme/ThemeProvider';
@@ -38,6 +43,8 @@ const THEME_LABEL: Record<ThemePreference, string> = {
 export function PopupApp() {
   const { preference, setPreference } = useTheme();
   const [health, setHealth] = useState<HealthState>({ state: 'loading' });
+  const { tasks } = useSchedulerState();
+  const nextReminder = getUpcomingReminders(tasks)[0];
 
   useEffect(() => {
     let cancelled = false;
@@ -131,13 +138,26 @@ export function PopupApp() {
             className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-secondary)]"
             aria-hidden="true"
           />
-          <div>
-            <p className="text-[13px] font-medium text-[var(--text-primary)]">
-              No upcoming reminders
-            </p>
-            <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-              Profile check-ins and follow-up reminders will appear here.
-            </p>
+          <div className="min-w-0">
+            {nextReminder ? (
+              <>
+                <p className="truncate text-[13px] font-medium text-[var(--text-primary)]">
+                  {nextReminder.task.name}
+                </p>
+                <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                  Next: {formatLocalDateTime(nextReminder.nextOccurrence)}
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="text-[13px] font-medium text-[var(--text-primary)]">
+                  No upcoming reminders
+                </p>
+                <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                  Profile check-ins and follow-up reminders will appear here.
+                </p>
+              </>
+            )}
           </div>
         </div>
       </section>

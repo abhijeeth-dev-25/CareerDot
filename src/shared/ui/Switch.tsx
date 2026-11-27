@@ -4,6 +4,7 @@ export interface SwitchProps {
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
   label: string;
+  hideLabel?: boolean | undefined;
   description?: string | undefined;
   disabled?: boolean;
   id?: string | undefined;
@@ -13,6 +14,7 @@ export function Switch({
   checked,
   onCheckedChange,
   label,
+  hideLabel = false,
   description,
   disabled = false,
   id,
@@ -24,7 +26,7 @@ export function Switch({
 
   return (
     <div className="flex items-center justify-between gap-4">
-      <div className="space-y-0.5">
+      <div className={hideLabel ? 'sr-only' : 'space-y-0.5'}>
         <label
           id={labelId}
           htmlFor={switchId}

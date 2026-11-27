@@ -92,6 +92,7 @@ describe('storage schemas and validation', () => {
         name: 'Weekly Profile Review',
         kind: 'profile_review',
         enabled: true,
+        notificationsEnabled: true,
         weekdays: [1, 4],
         timeOfDay: '09:30',
         missedRunPolicy: 'notify_within_grace',

@@ -76,3 +76,10 @@
 - **Context**: `chrome.storage.local` does not provide multi-key database transactions, and concurrent read-modify-write requests from Popup and Dashboard could cause lost updates. Additionally, `10 MB` local storage quota and `setAccessLevel('TRUSTED_CONTEXTS')` require modern Chrome.
 - **Decision**: Set `minimum_chrome_version: "114"` in the manifest, route all storage mutations through `StorageController` in the background service worker using a serialized async write queue (`enqueueWrite`) that reads fresh state from `chrome.storage.local` on every step, and synchronize UI contexts via `browser.storage.onChanged`.
 - **Consequences**: Prevents lost updates across Popup and Dashboard without keeping critical state in service-worker memory or introducing external database abstractions.
+
+## ADR-012: One-Shot Local Alarms & Lock-Free Notification Delivery (Phase 04)
+
+- **Status**: Accepted
+- **Context**: Fixed 24-hour `chrome.alarms` `periodInMinutes` intervals drift across DST transitions, weekday masks, and device sleep, and holding the storage mutation lock during `chrome.notifications.create` risks deadlocks or blocking concurrent UI edits.
+- **Decision**: Compute each enabled task's next local occurrence via pure `computeNextOccurrence()` and schedule a one-shot `chrome.alarms.create(name, { when })` alarm, re-reconciling on every alarm fire, task edit, startup, import, and reset. Split execution into `claimTaskExecution` (locked) -> `TASK_HANDLERS` + `sendReminderNotification` (unlocked) -> `completeTaskExecution` (locked with `createdAt` reset/import guard), and store `completedKeys` (max 500) separately from the 200-entry UI `logs`.
+- **Consequences**: DST-aware local scheduling, zero nested queue deadlocks, and duplicate prevention even after `ExecutionLog` FIFO pruning.

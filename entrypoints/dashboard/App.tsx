@@ -13,6 +13,13 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
+import { ActivitySection } from '@/src/features/scheduler/ActivitySection';
+import { SchedulerSection } from '@/src/features/scheduler/SchedulerSection';
+import { TASK_KIND_LABELS, formatLocalDateTime } from '@/src/features/scheduler/recurrence';
+import {
+  getUpcomingReminders,
+  useSchedulerState,
+} from '@/src/features/scheduler/useSchedulerState';
 import { DataPrivacySection } from '@/src/features/settings/DataPrivacySection';
 import { sendPing, type PongResponse } from '@/src/shared/messaging/ping';
 import {
@@ -60,6 +67,8 @@ export function DashboardApp() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [workerState, setWorkerState] = useState<WorkerState>({ status: 'loading' });
   const [privacyDialogOpen, setPrivacyDialogOpen] = useState(false);
+  const schedulerState = useSchedulerState();
+  const upcomingReminders = getUpcomingReminders(schedulerState.tasks);
 
   const selectSection = useCallback((section: DashboardSection) => {
     setActiveSection(section);
@@ -187,22 +196,59 @@ export function DashboardApp() {
                   Upcoming & Reminders
                 </h3>
               </div>
-              <EmptyState
-                icon={<CalendarClock className="h-4 w-4" aria-hidden="true" />}
-                title="Nothing scheduled for today"
-                description="Profile maintenance check-ins and application follow-up reminders will appear here once your local scheduler is configured."
-                action={
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => {
-                      selectSection('scheduler');
-                    }}
-                  >
-                    Go to Scheduler
-                  </Button>
-                }
-              />
+              {upcomingReminders.length === 0 ? (
+                <EmptyState
+                  icon={<CalendarClock className="h-4 w-4" aria-hidden="true" />}
+                  title="Nothing scheduled for today"
+                  description="Profile maintenance check-ins and application follow-up reminders will appear here once your local scheduler is configured."
+                  action={
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        selectSection('scheduler');
+                      }}
+                    >
+                      Go to Scheduler
+                    </Button>
+                  }
+                />
+              ) : (
+                <ul
+                  className="divide-y divide-[var(--border-default)] rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)]"
+                  data-testid="today-upcoming-list"
+                >
+                  {upcomingReminders.slice(0, 5).map(({ task, nextOccurrence }) => (
+                    <li
+                      key={task.id}
+                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span className="tabular-nums font-mono text-sm font-semibold text-[var(--text-primary)]">
+                          {task.timeOfDay}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate text-[13px] font-medium text-[var(--text-primary)]">
+                            {task.name}
+                          </p>
+                          <p className="text-xs text-[var(--text-secondary)]">
+                            {TASK_KIND_LABELS[task.kind]} · {formatLocalDateTime(nextOccurrence)}
+                          </p>
+                        </div>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          selectSection('scheduler');
+                        }}
+                      >
+                        Manage
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </section>
 
             <section aria-labelledby="career-areas-heading">
@@ -272,10 +318,10 @@ export function DashboardApp() {
 
       case 'scheduler':
         return (
-          <EmptyState
-            icon={<CalendarClock className="h-4 w-4" aria-hidden="true" />}
-            title="No schedules configured"
-            description="Create recurring weekly reminders for profile reviews and follow-ups with automatic missed-run recovery when your browser reopens."
+          <SchedulerSection
+            loading={schedulerState.loading}
+            tasks={schedulerState.tasks}
+            onChanged={schedulerState.refresh}
           />
         );
 
@@ -289,13 +335,7 @@ export function DashboardApp() {
         );
 
       case 'activity':
-        return (
-          <EmptyState
-            icon={<History className="h-4 w-4" aria-hidden="true" />}
-            title="No recent activity"
-            description="Scheduled reminders, profile snapshots, and application updates will be logged here as you use CareerDot."
-          />
-        );
+        return <ActivitySection loading={schedulerState.loading} logs={schedulerState.logs} />;
 
       case 'settings':
         return (

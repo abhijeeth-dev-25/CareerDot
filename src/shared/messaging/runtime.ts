@@ -1,10 +1,27 @@
 import { z } from 'zod';
+import { clearAllCareerDotAlarms } from '@/src/features/scheduler/alarms';
+import {
+  executeManualRun,
+  reconcileAndSyncAlarms,
+  recoverAndReconcileScheduler,
+} from '@/src/features/scheduler/executor';
 import {
   CareerDotStorageError,
+  NonEmptyIdSchema,
+  ScheduledTaskKindSchema,
   type StorageController,
   type StorageErrorCode,
 } from '@/src/shared/storage';
 import { ThemePreferenceSchema } from '@/src/shared/theme/theme';
+
+const SchedulePayloadSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  kind: ScheduledTaskKindSchema,
+  timeOfDay: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  weekdays: z.array(z.number().int().min(0).max(6)).min(1).max(7),
+  enabled: z.boolean(),
+  notificationsEnabled: z.boolean(),
+});
 
 export const RuntimeRequestSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('PING') }),
@@ -33,6 +50,28 @@ export const RuntimeRequestSchema = z.discriminatedUnion('type', [
     }),
   }),
   z.object({ type: z.literal('STORAGE_RESET_WORKSPACE') }),
+  z.object({ type: z.literal('SCHEDULER_GET_STATE') }),
+  z.object({
+    type: z.literal('SCHEDULER_CREATE_TASK'),
+    payload: SchedulePayloadSchema,
+  }),
+  z.object({
+    type: z.literal('SCHEDULER_UPDATE_TASK'),
+    payload: SchedulePayloadSchema.extend({ id: NonEmptyIdSchema }),
+  }),
+  z.object({
+    type: z.literal('SCHEDULER_TOGGLE_TASK'),
+    payload: z.object({ taskId: NonEmptyIdSchema, enabled: z.boolean() }),
+  }),
+  z.object({
+    type: z.literal('SCHEDULER_DELETE_TASK'),
+    payload: z.object({ taskId: NonEmptyIdSchema }),
+  }),
+  z.object({
+    type: z.literal('SCHEDULER_RUN_NOW'),
+    payload: z.object({ taskId: NonEmptyIdSchema }),
+  }),
+  z.object({ type: z.literal('SCHEDULER_RECONCILE') }),
 ]);
 
 export type RuntimeRequest = z.infer<typeof RuntimeRequestSchema>;
@@ -71,7 +110,7 @@ export function isAuthorizedRuntimeSender(
     return false;
   }
 
-  if (messageType && messageType.startsWith('STORAGE_')) {
+  if (messageType && (messageType.startsWith('STORAGE_') || messageType.startsWith('SCHEDULER_'))) {
     if (!sender.url) {
       return false;
     }
@@ -162,11 +201,62 @@ export async function handleRuntimeMessage(
       }
       case 'STORAGE_IMPORT_BACKUP': {
         const imported = await controller.importBackup(request.payload.rawJson, now);
+        await reconcileAndSyncAlarms(controller, now);
         return { ok: true, data: imported };
       }
       case 'STORAGE_RESET_WORKSPACE': {
         const settings = await controller.resetWorkspace(now);
+        await clearAllCareerDotAlarms();
         return { ok: true, data: settings };
+      }
+      case 'SCHEDULER_GET_STATE': {
+        const state = await controller.getSchedulerState(now);
+        return { ok: true, data: state };
+      }
+      case 'SCHEDULER_CREATE_TASK': {
+        const created = await controller.createScheduledTask(request.payload, now);
+        const alarmResult = await reconcileAndSyncAlarms(controller, now);
+        const taskError = alarmResult.errorsByTaskId[created.task.id];
+        return {
+          ok: true,
+          data: taskError ? { ...created.task, alarmSyncError: taskError } : created.task,
+        };
+      }
+      case 'SCHEDULER_UPDATE_TASK': {
+        const updated = await controller.updateScheduledTask(request.payload, now);
+        const alarmResult = await reconcileAndSyncAlarms(controller, now);
+        const taskError = alarmResult.errorsByTaskId[updated.task.id];
+        return {
+          ok: true,
+          data: taskError ? { ...updated.task, alarmSyncError: taskError } : updated.task,
+        };
+      }
+      case 'SCHEDULER_TOGGLE_TASK': {
+        const toggled = await controller.toggleScheduledTask(
+          request.payload.taskId,
+          request.payload.enabled,
+          now,
+        );
+        const alarmResult = await reconcileAndSyncAlarms(controller, now);
+        const taskError = alarmResult.errorsByTaskId[toggled.task.id];
+        return {
+          ok: true,
+          data: taskError ? { ...toggled.task, alarmSyncError: taskError } : toggled.task,
+        };
+      }
+      case 'SCHEDULER_DELETE_TASK': {
+        await controller.deleteScheduledTask(request.payload.taskId, now);
+        await reconcileAndSyncAlarms(controller, now);
+        return { ok: true, data: { deleted: true } };
+      }
+      case 'SCHEDULER_RUN_NOW': {
+        const runResult = await executeManualRun(controller, request.payload.taskId, now);
+        return { ok: true, data: runResult };
+      }
+      case 'SCHEDULER_RECONCILE': {
+        await recoverAndReconcileScheduler(controller, now);
+        const state = await controller.getSchedulerState(now);
+        return { ok: true, data: state };
       }
     }
   } catch (err) {

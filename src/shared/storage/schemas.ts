@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ThemePreferenceSchema } from '@/src/shared/theme/theme';
 
-export const CURRENT_SCHEMA_VERSION = 1 as const;
+export const CURRENT_SCHEMA_VERSION = 2 as const;
 export const BACKUP_FORMAT_ID = 'careerdot-backup' as const;
 
 /** Chrome 114+ chrome.storage.local quota (10 MB). */
@@ -53,6 +53,7 @@ export const SchemaMetaSchema = z.object({
   installedAt: IsoTimestampSchema,
   lastMigratedAt: IsoTimestampSchema.optional(),
   legacyThemeChecked: z.boolean().optional(),
+  workspaceEpoch: z.string().trim().min(1).max(128).optional(),
 });
 export type SchemaMeta = z.infer<typeof SchemaMetaSchema>;
 
@@ -113,7 +114,12 @@ export const ProfileCollectionSchema = z
   });
 export type ProfileCollection = z.infer<typeof ProfileCollectionSchema>;
 
-export const ScheduledTaskKindSchema = z.enum(['profile_review', 'follow_up', 'custom']);
+export const ScheduledTaskKindSchema = z.enum([
+  'profile_review',
+  'job_search',
+  'follow_up',
+  'custom',
+]);
 export type ScheduledTaskKind = z.infer<typeof ScheduledTaskKindSchema>;
 
 export const MissedRunPolicySchema = z.enum(['mark_missed', 'notify_within_grace']);
@@ -129,15 +135,23 @@ export const ExecutionStatusSchema = z.enum([
 ]);
 export type ExecutionStatus = z.infer<typeof ExecutionStatusSchema>;
 
+export const TriggerSourceSchema = z.enum(['scheduled', 'manual', 'recovery']);
+export type TriggerSource = z.infer<typeof TriggerSourceSchema>;
+
 export const ScheduledTaskSchema = z
   .object({
     id: NonEmptyIdSchema,
     name: z.string().trim().min(1).max(120),
     kind: ScheduledTaskKindSchema,
     enabled: z.boolean(),
+    notificationsEnabled: z.boolean(),
     weekdays: z.array(z.number().int().min(0).max(6)).min(1).max(7),
     timeOfDay: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Expected HH:mm 24-hour time.'),
     missedRunPolicy: MissedRunPolicySchema,
+    scheduleRevision: z.number().int().min(1).optional(),
+    eligibleAfter: IsoTimestampSchema.optional(),
+    lastHandledOccurrenceAt: IsoTimestampSchema.optional(),
+    alarmSyncError: z.string().trim().min(1).max(300).optional(),
     lastRunAt: IsoTimestampSchema.optional(),
     lastStatus: ExecutionStatusSchema.optional(),
     createdAt: IsoTimestampSchema,
@@ -151,7 +165,10 @@ export type ScheduledTask = z.infer<typeof ScheduledTaskSchema>;
 export const ExecutionLogSchema = z.object({
   id: NonEmptyIdSchema,
   taskId: NonEmptyIdSchema,
-  executionKey: z.string().trim().min(1).max(160),
+  taskName: z.string().trim().min(1).max(120),
+  executionKey: z.string().trim().min(1).max(180),
+  triggerSource: TriggerSourceSchema,
+  scheduledFor: IsoTimestampSchema,
   status: ExecutionStatusSchema,
   startedAt: IsoTimestampSchema,
   finishedAt: IsoTimestampSchema.optional(),
@@ -159,10 +176,13 @@ export const ExecutionLogSchema = z.object({
 });
 export type ExecutionLog = z.infer<typeof ExecutionLogSchema>;
 
+export const MAX_COMPLETED_EXECUTION_KEYS = 500;
+
 export const SchedulerCollectionSchema = z
   .object({
     tasks: z.array(ScheduledTaskSchema).max(100),
     logs: z.array(ExecutionLogSchema).max(MAX_EXECUTION_LOGS),
+    completedKeys: z.array(z.string().trim().min(1).max(180)).max(MAX_COMPLETED_EXECUTION_KEYS),
   })
   .refine((val) => hasUniqueIds(val.tasks), {
     error: 'Scheduled tasks must have unique identifiers.',
@@ -325,6 +345,7 @@ export function createDefaultWorkspaceData(
     scheduler: {
       tasks: [],
       logs: [],
+      completedKeys: [],
     },
     tracker: {
       applications: [],
@@ -340,5 +361,6 @@ export function createDefaultMeta(
     schemaVersion: CURRENT_SCHEMA_VERSION,
     installedAt: now.toISOString(),
     legacyThemeChecked,
+    workspaceEpoch: crypto.randomUUID(),
   };
 }

@@ -42,6 +42,21 @@ test.describe('CareerDot Extension Smoke Tests (CI)', () => {
       await dashboardPage.getByRole('button', { name: /^Today/i }).click();
       await expect(dashboardPage.getByText('Nothing scheduled for today')).toBeVisible();
 
+      await dashboardPage.getByRole('button', { name: /^Scheduler/i }).click();
+      await dashboardPage.getByRole('button', { name: /New Schedule/i }).click();
+      await dashboardPage.getByLabel('Task name').fill('CI E2E Reminder');
+      await dashboardPage.getByRole('button', { name: 'Save Schedule' }).click();
+      await expect(dashboardPage.getByTestId('schedule-list')).toContainText('CI E2E Reminder');
+
+      await dashboardPage.getByRole('button', { name: 'Run Now' }).click();
+      await dashboardPage.getByRole('button', { name: /^Activity/i }).click();
+      await expect(dashboardPage.getByTestId('activity-log-list')).toContainText('CI E2E Reminder');
+
+      await dashboardPage.getByRole('button', { name: /^Today/i }).click();
+      await expect(dashboardPage.getByTestId('today-upcoming-list')).toContainText(
+        'CI E2E Reminder',
+      );
+
       await dashboardPage.getByRole('button', { name: /^Settings/i }).click();
       await expect(dashboardPage.getByTestId('dashboard-sw-info')).toContainText('PONG');
       await expect(dashboardPage.getByTestId('storage-usage-text')).toContainText('/ 10.00 MB');

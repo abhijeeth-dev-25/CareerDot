@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import {
+  CURRENT_SCHEMA_VERSION,
   CareerDotStorageError,
   MAX_EXECUTION_LOGS,
   MAX_IMPORT_FILE_BYTES,
@@ -21,7 +22,7 @@ describe('StorageController & Migrations', () => {
     const controller = new StorageController(adapter);
 
     const first = await controller.initialize(undefined, NOW);
-    expect(first.meta.schemaVersion).toBe(1);
+    expect(first.meta.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
     expect(first.settings.theme).toBe('system');
     expect(first.migratedLegacyTheme).toBe(false);
 
@@ -46,7 +47,10 @@ describe('StorageController & Migrations', () => {
 
   it('rejects corrupted stored data without overwriting it', async () => {
     await fakeBrowser.storage.local.set({
-      [STORAGE_KEYS.META]: { schemaVersion: 1, installedAt: NOW.toISOString() },
+      [STORAGE_KEYS.META]: {
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        installedAt: NOW.toISOString(),
+      },
       [STORAGE_KEYS.SETTINGS]: { theme: 'neon-invalid' },
     });
 
@@ -83,7 +87,7 @@ describe('StorageController & Migrations', () => {
       },
       [STORAGE_KEYS.PROFILE]: { draft: null, snapshots: [] },
       [STORAGE_KEYS.RADAR]: { savedSearches: [], jobs: [] },
-      [STORAGE_KEYS.SCHEDULER]: { tasks: [], logs: [] },
+      [STORAGE_KEYS.SCHEDULER]: { tasks: [], logs: [], completedKeys: [] },
       [STORAGE_KEYS.TRACKER]: { applications: [] },
     });
 
@@ -136,7 +140,7 @@ describe('StorageController & Migrations', () => {
       [STORAGE_KEYS.SETTINGS]: originalSettings,
       [STORAGE_KEYS.PROFILE]: { draft: null, snapshots: [] },
       [STORAGE_KEYS.RADAR]: { savedSearches: [], jobs: [] },
-      [STORAGE_KEYS.SCHEDULER]: { tasks: [], logs: [] },
+      [STORAGE_KEYS.SCHEDULER]: { tasks: [], logs: [], completedKeys: [] },
       [STORAGE_KEYS.TRACKER]: { applications: [] },
     });
 
@@ -183,7 +187,10 @@ describe('StorageController & Migrations', () => {
           {
             id: `log-${String(idx)}`,
             taskId: 'task-1',
+            taskName: 'Task 1',
             executionKey: `task-1:2026-11-28:09:0${String(idx)}`,
+            triggerSource: 'scheduled',
+            scheduledFor: NOW.toISOString(),
             status: 'succeeded',
             startedAt: NOW.toISOString(),
           },
@@ -205,17 +212,25 @@ describe('StorageController & Migrations', () => {
     const seededLogs = Array.from({ length: MAX_EXECUTION_LOGS }, (_, i) => ({
       id: `log-${String(i)}`,
       taskId: 'task-1',
+      taskName: 'Task 1',
       executionKey: `key-${String(i)}`,
+      triggerSource: 'scheduled' as const,
+      scheduledFor: NOW.toISOString(),
       status: 'succeeded' as const,
       startedAt: NOW.toISOString(),
     }));
-    await adapter.set({ [STORAGE_KEYS.SCHEDULER]: { tasks: [], logs: seededLogs } });
+    await adapter.set({
+      [STORAGE_KEYS.SCHEDULER]: { tasks: [], logs: seededLogs, completedKeys: [] },
+    });
 
     await controller.appendExecutionLog(
       {
         id: 'log-newest',
         taskId: 'task-1',
+        taskName: 'Task 1',
         executionKey: 'key-newest',
+        triggerSource: 'scheduled',
+        scheduledFor: NOW.toISOString(),
         status: 'succeeded',
         startedAt: NOW.toISOString(),
       },
@@ -267,7 +282,7 @@ describe('StorageController & Migrations', () => {
 
     const exported = await controller.exportBackup(NOW);
     expect(exported.format).toBe('careerdot-backup');
-    expect(exported.schemaVersion).toBe(1);
+    expect(exported.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
 
     // Reject invalid JSON
     expect(() => parseAndPreviewBackup('{not-json')).toThrow(CareerDotStorageError);

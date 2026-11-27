@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Phase 04 — Reliable Scheduler and Automation Engine
+
+- Added `"alarms"` and `"notifications"` manifest permissions in `wxt.config.ts` (retaining `"storage"` and `minimum_chrome_version: "114"`).
+- Bumped storage schema to `schemaVersion: 2` with safe `v1 -> v2` migration (`src/shared/storage/migrations.ts`), adding `job_search` task kind, per-task `notificationsEnabled`, `taskName`/`triggerSource`/`scheduledFor` on `ExecutionLog`, and a 500-entry `completedKeys` deduplication buffer.
+- Implemented pure local recurrence calculator (`src/features/scheduler/recurrence.ts`), one-shot `chrome.alarms` reconciler (`src/features/scheduler/alarms.ts`), typed local reminder handlers (`src/features/scheduler/handlers.ts`), notification wrapper (`src/features/scheduler/notifications.ts`), and deadlock-free execution + grace-window recovery (`src/features/scheduler/executor.ts`).
+- Wired `onInstalled`, `onStartup`, `alarms.onAlarm`, `notifications.onClicked`, and `SCHEDULER_*` runtime messages in `entrypoints/background.ts` and `src/shared/messaging/runtime.ts`.
+- Built Scheduler management UI (`src/features/scheduler/SchedulerSection.tsx`), Activity history UI (`src/features/scheduler/ActivitySection.tsx`), and live Upcoming integration in Today (`entrypoints/dashboard/App.tsx`) and Popup (`entrypoints/popup/App.tsx`).
+- Added 20 new unit, integration, reliability-regression, and UI tests (85/85 tests passing across 17 files) and updated CI E2E smoke test.
+- Completed Phase 04 independent scheduler reliability review (`docs/PHASE_04_REVIEW.md`): added single-flight `ensureSchedulerReady()` SW wakeup, `eligibleAfter` + `scheduleRevision` historical/stale-alarm guards, `lastHandledOccurrenceAt` watermark, `workspaceEpoch` import/reset race protection, serialized alarm reconciliation, and `alarmSyncError` UI surfacing.
+
 ### Phase 03 — Storage and Persistence Engine
 
 - Added `"storage"` manifest permission and `minimum_chrome_version: "114"` in `wxt.config.ts` with `TRUSTED_CONTEXTS` access restriction where supported.

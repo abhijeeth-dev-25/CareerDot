@@ -6,12 +6,14 @@ CareerDot uses a three-layer testing pyramid:
 
 1. **Unit Tests (Vitest + `wxt/testing/fake-browser`)**:
    - Pure domain logic: rule-based matching & scoring explanation, URL canonicalization, duplicate fingerprinting, headline draft validation, schedule next-occurrence & missed-run recovery, statistics calculation.
-   - Validation & Persistence: Zod v4 schema parsing (valid + malformed inputs), storage migrations (`v1 -> vN`), export/import round-trip, quota pruning.
-   - MV3 Background Logic: Alarm firing, idempotent `executionKey` deduplication, bounded retries, message sender validation.
+   - Foundation & Navigation: `PING`/`PONG` Zod validation, fail-closed sender identity check, structured `sendPing()` errors, `?section=` deep-link parsing & URL building, `ThemePreference` resolution & safe fallback.
+   - Validation & Persistence: Zod v4 schema parsing (valid + malformed inputs), storage migrations (`v1 -> vN`), export/import round-trip, quota pruning (Phase 03+).
+   - MV3 Background Logic: Alarm firing, idempotent `executionKey` deduplication, bounded retries, message sender validation (Phase 04+).
 2. **Component & Accessibility Tests (Vitest + React Testing Library)**:
-   - Popup and Dashboard views under `light` and `dark` themes.
+   - Shared UI primitives (`Button`, `IconButton`, `Input`, `Select`, `Checkbox`, `Switch`, `StatusIndicator`, `Tooltip`, `Dialog`, `EmptyState`, `LoadingState`, `ErrorState`).
+   - Popup and Dashboard views under `light`, `dark`, and `system` themes.
    - Interactive states: `loading`, `empty`, `error`, `success`, `disabled`.
-   - Keyboard navigation (`Tab`, `Enter`, `Space`, `Escape`), ARIA roles/labels, live regions.
+   - Keyboard navigation (`Tab`, `Enter`, `Space`, `Escape` + focus restoration), ARIA roles/labels, live regions.
 3. **End-to-End Extension Tests (Playwright + `.output/chrome-mv3`)**:
    - Launch Chromium with `--disable-extensions-except` and `--load-extension` pointing to WXT's production build.
    - Verify Popup opens and navigates to Dashboard tab.

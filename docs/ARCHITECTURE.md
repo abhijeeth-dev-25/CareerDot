@@ -30,11 +30,13 @@ CareerDot/
 │   │   ├── adapters.ts         # PlatformAdapter interface
 │   │   └── naukri/             # Naukri DOM parser (read-only, user-triggered)
 │   └── shared/
-│       ├── errors/             # CareerDotError hierarchy
-│       ├── messaging/          # Typed + Zod-validated message bus
-│       ├── storage/            # Versioned storage repository & migrations
-│       ├── ui/                 # Design system primitives
-│       └── utils/              # Date, URL canonicalization, hashing
+│       ├── errors/             # CareerDotError hierarchy (Phase 03+)
+│       ├── messaging/          # Zod-validated runtime message bus (fail-closed sender check)
+│       ├── navigation/         # DashboardSection enum, URL deep-linking (?section=)
+│       ├── storage/            # Versioned storage repository & migrations (Phase 03)
+│       ├── theme/              # ThemePreference resolution, ThemeProvider
+│       ├── ui/                 # Shared accessible design system primitives
+│       └── utils/              # Date, URL canonicalization, hashing (Phase 03+)
 ├── tests/
 │   ├── unit/                   # Vitest unit & component tests
 │   └── e2e/                    # Playwright extension E2E tests

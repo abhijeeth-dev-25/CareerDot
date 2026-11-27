@@ -1,50 +1,54 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Activity, ExternalLink, RefreshCw } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import {
+  Briefcase,
+  CalendarClock,
+  ChevronRight,
+  ExternalLink,
+  FileText,
+  Monitor,
+  Moon,
+  Radar,
+  Settings,
+  ShieldCheck,
+  Sun,
+} from 'lucide-react';
 import { sendPing, type PongResponse } from '@/src/shared/messaging/ping';
+import { buildDashboardUrl, type DashboardSection } from '@/src/shared/navigation/sections';
+import { useTheme } from '@/src/shared/theme/ThemeProvider';
+import type { ThemePreference } from '@/src/shared/theme/theme';
+import { BrandMark, Button, IconButton, NavigationItem, Tooltip } from '@/src/shared/ui';
 
-type PingStatus =
+type HealthState =
   | { state: 'loading' }
-  | { state: 'connected'; data: PongResponse }
-  | { state: 'error'; message: string };
+  | { state: 'ready'; data: PongResponse }
+  | { state: 'offline'; message: string };
+
+const NEXT_THEME: Record<ThemePreference, ThemePreference> = {
+  system: 'light',
+  light: 'dark',
+  dark: 'system',
+};
+
+const THEME_LABEL: Record<ThemePreference, string> = {
+  system: 'Theme: System',
+  light: 'Theme: Light',
+  dark: 'Theme: Dark',
+};
 
 export function PopupApp() {
-  const [status, setStatus] = useState<PingStatus>({ state: 'loading' });
-
-  const checkHealth = useCallback(async () => {
-    setStatus({ state: 'loading' });
-    try {
-      const result = await sendPing();
-      if (!result.ok) {
-        setStatus({ state: 'error', message: result.error });
-        return;
-      }
-      setStatus({ state: 'connected', data: result });
-    } catch (err) {
-      setStatus({
-        state: 'error',
-        message: err instanceof Error ? err.message : 'Unable to reach background worker.',
-      });
-    }
-  }, []);
+  const { preference, setPreference } = useTheme();
+  const [health, setHealth] = useState<HealthState>({ state: 'loading' });
 
   useEffect(() => {
     let cancelled = false;
     const run = async () => {
-      try {
-        const result = await sendPing();
-        if (cancelled) return;
-        if (!result.ok) {
-          setStatus({ state: 'error', message: result.error });
-          return;
-        }
-        setStatus({ state: 'connected', data: result });
-      } catch (err) {
-        if (cancelled) return;
-        setStatus({
-          state: 'error',
-          message: err instanceof Error ? err.message : 'Unable to reach background worker.',
-        });
+      const result = await sendPing();
+      if (cancelled) return;
+      if (!result.ok) {
+        setHealth({ state: 'offline', message: result.error });
+        return;
       }
+      setHealth({ state: 'ready', data: result });
     };
     void run();
     return () => {
@@ -52,65 +56,164 @@ export function PopupApp() {
     };
   }, []);
 
-  const handleOpenDashboard = async () => {
-    const url = browser.runtime.getURL('/dashboard.html');
+  const openSection = async (section: DashboardSection) => {
+    const url = buildDashboardUrl(section);
     await browser.tabs.create({ url });
   };
 
+  const renderThemeIcon = () => {
+    switch (preference) {
+      case 'light':
+        return <Sun className="h-3.5 w-3.5" aria-hidden="true" />;
+      case 'dark':
+        return <Moon className="h-3.5 w-3.5" aria-hidden="true" />;
+      case 'system':
+        return <Monitor className="h-3.5 w-3.5" aria-hidden="true" />;
+    }
+  };
+
   return (
-    <main className="w-[360px] p-4 font-sans">
-      <header className="flex items-center justify-between border-b border-zinc-200 pb-3">
-        <div>
-          <h1 className="text-sm font-semibold text-zinc-900">CareerDot</h1>
-          <p className="text-xs text-zinc-500">Foundation UI — Phase 01</p>
+    <main className="max-h-[520px] w-[360px] overflow-x-hidden overflow-y-auto rounded-[16px] bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      <header className="flex h-12 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] px-4">
+        <div className="flex items-center gap-2.5">
+          <BrandMark size={20} />
+          <h1 className="text-[14px] font-semibold tracking-tight text-[var(--text-primary)]">
+            CareerDot
+          </h1>
         </div>
-        <span className="rounded border border-zinc-200 bg-zinc-100 px-2 py-0.5 font-mono text-[11px] text-zinc-700">
-          MV3
-        </span>
+
+        <div className="flex items-center gap-0.5">
+          <Tooltip content={THEME_LABEL[preference]}>
+            <IconButton
+              aria-label={`Switch theme (${THEME_LABEL[preference]})`}
+              size="sm"
+              onClick={() => {
+                setPreference(NEXT_THEME[preference]);
+              }}
+            >
+              {renderThemeIcon()}
+            </IconButton>
+          </Tooltip>
+          <Tooltip content="Settings">
+            <IconButton
+              aria-label="Open Settings"
+              size="sm"
+              onClick={() => {
+                void openSection('settings');
+              }}
+            >
+              <Settings className="h-3.5 w-3.5" aria-hidden="true" />
+            </IconButton>
+          </Tooltip>
+        </div>
       </header>
 
-      <section className="mt-3 rounded-md border border-zinc-200 bg-white p-3" aria-live="polite">
+      <section
+        className="border-b border-[var(--border-subtle)] px-4 py-3.5"
+        aria-label="Upcoming activity"
+      >
         <div className="flex items-center justify-between">
-          <span className="flex items-center gap-1.5 text-xs font-medium text-zinc-700">
-            <Activity className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
-            Service Worker
+          <span className="text-[11px] font-semibold tracking-wider text-[var(--text-secondary)] uppercase">
+            Upcoming
           </span>
           <button
             type="button"
-            onClick={() => void checkHealth()}
-            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-zinc-600 hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-blue-600"
-            aria-label="Re-check service worker"
+            onClick={() => {
+              void openSection('scheduler');
+            }}
+            className="cd-transition text-[11px] font-medium text-[var(--brand-accent)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
-            <RefreshCw className="h-3 w-3" aria-hidden="true" />
-            Ping
+            Scheduler
           </button>
         </div>
-
-        <div className="mt-2 text-xs">
-          {status.state === 'loading' && <p className="text-zinc-500">Checking connection…</p>}
-          {status.state === 'connected' && (
-            <p className="text-emerald-700" data-testid="sw-status">
-              Connected (v{status.data.version})
+        <div className="mt-2 flex items-start gap-2.5">
+          <CalendarClock
+            className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-secondary)]"
+            aria-hidden="true"
+          />
+          <div>
+            <p className="text-[13px] font-medium text-[var(--text-primary)]">
+              No upcoming reminders
             </p>
-          )}
-          {status.state === 'error' && (
-            <p className="text-red-700" data-testid="sw-status">
-              {status.message}
+            <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+              Profile check-ins and follow-up reminders will appear here.
             </p>
-          )}
+          </div>
         </div>
       </section>
 
-      <div className="mt-3">
-        <button
-          type="button"
-          onClick={() => void handleOpenDashboard()}
-          className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-blue-600 px-3 py-2 text-xs font-medium text-white hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+      <nav className="space-y-0.5 px-2.5 py-2.5" aria-label="Quick access">
+        <p className="px-2 pb-1 text-[11px] font-semibold tracking-wider text-[var(--text-secondary)] uppercase">
+          Workspace
+        </p>
+        <NavigationItem
+          icon={<FileText className="h-4 w-4" aria-hidden="true" />}
+          label="Profile Manager"
+          trailing={
+            <ChevronRight className="h-3.5 w-3.5 text-[var(--text-secondary)]" aria-hidden="true" />
+          }
+          onClick={() => {
+            void openSection('profiles');
+          }}
+        />
+        <NavigationItem
+          icon={<Radar className="h-4 w-4" aria-hidden="true" />}
+          label="Job Radar"
+          trailing={
+            <ChevronRight className="h-3.5 w-3.5 text-[var(--text-secondary)]" aria-hidden="true" />
+          }
+          onClick={() => {
+            void openSection('radar');
+          }}
+        />
+        <NavigationItem
+          icon={<Briefcase className="h-4 w-4" aria-hidden="true" />}
+          label="Applications"
+          trailing={
+            <ChevronRight className="h-3.5 w-3.5 text-[var(--text-secondary)]" aria-hidden="true" />
+          }
+          onClick={() => {
+            void openSection('applications');
+          }}
+        />
+      </nav>
+
+      <footer className="space-y-2.5 border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)]/70 px-4 py-3">
+        <Button
+          variant="primary"
+          size="md"
+          className="w-full"
+          rightIcon={<ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />}
+          onClick={() => {
+            void openSection('overview');
+          }}
         >
-          Open Dashboard
-          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
-      </div>
+          Open Workspace
+        </Button>
+
+        <div
+          className="flex items-center justify-between text-[11px] text-[var(--text-secondary)]"
+          aria-live="polite"
+        >
+          <span className="inline-flex items-center gap-1.5" data-testid="popup-status">
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                health.state === 'ready'
+                  ? 'bg-[var(--status-success-fg)]'
+                  : health.state === 'offline'
+                    ? 'bg-[var(--status-danger-fg)]'
+                    : 'bg-[var(--brand-accent)]'
+              }`}
+              aria-hidden="true"
+            />
+            <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+            {health.state === 'offline' ? 'Workspace offline' : 'Local · Private'}
+          </span>
+          <span className="tabular-nums font-mono">
+            v{health.state === 'ready' ? health.data.version : '0.1.0'}
+          </span>
+        </div>
+      </footer>
     </main>
   );
 }

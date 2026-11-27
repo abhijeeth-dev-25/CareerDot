@@ -1,51 +1,109 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Activity, Briefcase, CalendarClock, FileText, Radar, RefreshCw } from 'lucide-react';
+import {
+  Activity,
+  Briefcase,
+  CalendarClock,
+  ChevronRight,
+  FileText,
+  History,
+  Menu,
+  Radar,
+  RefreshCw,
+  Settings,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
 import { sendPing, type PongResponse } from '@/src/shared/messaging/ping';
+import {
+  DASHBOARD_SECTIONS,
+  parseDashboardSection,
+  type DashboardSection,
+  type SectionGroup,
+} from '@/src/shared/navigation/sections';
+import { useTheme } from '@/src/shared/theme/ThemeProvider';
+import type { ThemePreference } from '@/src/shared/theme/theme';
+import {
+  BrandMark,
+  Button,
+  Dialog,
+  EmptyState,
+  ErrorState,
+  IconButton,
+  LoadingState,
+  NavigationItem,
+  PageHeader,
+  SegmentedControl,
+  StatusIndicator,
+} from '@/src/shared/ui';
 
-type ModuleId = 'overview' | 'profile' | 'radar' | 'scheduler' | 'tracker';
+type WorkerState =
+  | { status: 'loading' }
+  | { status: 'connected'; data: PongResponse }
+  | { status: 'error'; message: string };
 
-const MODULES: ReadonlyArray<{ id: ModuleId; label: string; phase: string }> = [
-  { id: 'overview', label: 'Overview', phase: 'Phase 01 Foundation' },
-  { id: 'profile', label: 'Profile Manager', phase: 'Scheduled for Phase 05' },
-  { id: 'radar', label: 'Job Radar', phase: 'Scheduled for Phase 06' },
-  { id: 'scheduler', label: 'Scheduler', phase: 'Scheduled for Phase 04' },
-  { id: 'tracker', label: 'Application Tracker', phase: 'Scheduled for Phase 07' },
-];
+const SECTION_ICONS: Record<DashboardSection, typeof Activity> = {
+  overview: Activity,
+  radar: Radar,
+  profiles: FileText,
+  scheduler: CalendarClock,
+  applications: Briefcase,
+  activity: History,
+  settings: Settings,
+};
 
 export function DashboardApp() {
-  const [activeModule, setActiveModule] = useState<ModuleId>('overview');
-  const [swInfo, setSwInfo] = useState<PongResponse | null>(null);
-  const [swError, setSwError] = useState<string | null>(null);
+  const { preference, resolved, setPreference } = useTheme();
+  const [activeSection, setActiveSection] = useState<DashboardSection>(() =>
+    parseDashboardSection(typeof window !== 'undefined' ? window.location.search : ''),
+  );
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [workerState, setWorkerState] = useState<WorkerState>({ status: 'loading' });
+  const [privacyDialogOpen, setPrivacyDialogOpen] = useState(false);
 
-  const pingBackground = useCallback(async () => {
-    setSwError(null);
-    try {
-      const result = await sendPing();
-      if (!result.ok) {
-        setSwError(result.error);
-        return;
+  const selectSection = useCallback((section: DashboardSection) => {
+    setActiveSection(section);
+    setMobileNavOpen(false);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (section === 'overview') {
+        url.searchParams.delete('section');
+      } else {
+        url.searchParams.set('section', section);
       }
-      setSwInfo(result);
-    } catch (err) {
-      setSwError(err instanceof Error ? err.message : 'Background worker unreachable.');
+      window.history.replaceState(null, '', url.toString());
     }
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setActiveSection(parseDashboardSection(window.location.search));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+    };
+  }, []);
+
+  const refreshWorker = useCallback(async () => {
+    setWorkerState({ status: 'loading' });
+    const result = await sendPing();
+    if (!result.ok) {
+      setWorkerState({ status: 'error', message: result.error });
+      return;
+    }
+    setWorkerState({ status: 'connected', data: result });
   }, []);
 
   useEffect(() => {
     let cancelled = false;
     const run = async () => {
-      try {
-        const result = await sendPing();
-        if (cancelled) return;
-        if (!result.ok) {
-          setSwError(result.error);
-          return;
-        }
-        setSwInfo(result);
-      } catch (err) {
-        if (cancelled) return;
-        setSwError(err instanceof Error ? err.message : 'Background worker unreachable.');
+      const result = await sendPing();
+      if (cancelled) return;
+      if (!result.ok) {
+        setWorkerState({ status: 'error', message: result.error });
+        return;
       }
+      setWorkerState({ status: 'connected', data: result });
     };
     void run();
     return () => {
@@ -53,107 +111,417 @@ export function DashboardApp() {
     };
   }, []);
 
-  const current = MODULES.find((m) => m.id === activeModule) ?? MODULES[0];
+  const currentMeta =
+    DASHBOARD_SECTIONS.find((s) => s.id === activeSection) ?? DASHBOARD_SECTIONS[0];
 
-  const renderIcon = (id: ModuleId) => {
-    switch (id) {
+  const renderNavGroup = (group: SectionGroup, heading?: string) => {
+    const items = DASHBOARD_SECTIONS.filter((s) => s.group === group);
+    return (
+      <div className="space-y-0.5">
+        {heading && (
+          <p className="px-2.5 pb-1 text-[11px] font-semibold tracking-wider text-[var(--text-secondary)] uppercase">
+            {heading}
+          </p>
+        )}
+        {items.map((sec) => {
+          const Icon = SECTION_ICONS[sec.id];
+          return (
+            <NavigationItem
+              key={sec.id}
+              icon={<Icon className="h-4 w-4" aria-hidden="true" />}
+              label={sec.label}
+              active={sec.id === activeSection}
+              onClick={() => {
+                selectSection(sec.id);
+              }}
+            />
+          );
+        })}
+      </div>
+    );
+  };
+
+  const renderToolbarActions = () => {
+    if (activeSection === 'overview') {
+      return (
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => {
+            selectSection('scheduler');
+          }}
+        >
+          Open Scheduler
+        </Button>
+      );
+    }
+    if (activeSection === 'settings') {
+      return (
+        <Button
+          variant="secondary"
+          size="sm"
+          leftIcon={<ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />}
+          onClick={() => {
+            setPrivacyDialogOpen(true);
+          }}
+        >
+          Privacy Guarantees
+        </Button>
+      );
+    }
+    return null;
+  };
+
+  const renderSectionContent = () => {
+    switch (activeSection) {
       case 'overview':
-        return <Activity className="h-4 w-4" aria-hidden="true" />;
-      case 'profile':
-        return <FileText className="h-4 w-4" aria-hidden="true" />;
+        return (
+          <div className="space-y-8">
+            <section aria-labelledby="upcoming-heading">
+              <div className="mb-3 flex items-center justify-between">
+                <h3
+                  id="upcoming-heading"
+                  className="text-xs font-semibold tracking-wider text-[var(--text-secondary)] uppercase"
+                >
+                  Upcoming & Reminders
+                </h3>
+              </div>
+              <EmptyState
+                icon={<CalendarClock className="h-4 w-4" aria-hidden="true" />}
+                title="Nothing scheduled for today"
+                description="Profile maintenance check-ins and application follow-up reminders will appear here once your local scheduler is configured."
+                action={
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      selectSection('scheduler');
+                    }}
+                  >
+                    Go to Scheduler
+                  </Button>
+                }
+              />
+            </section>
+
+            <section aria-labelledby="career-areas-heading">
+              <h3
+                id="career-areas-heading"
+                className="mb-3 text-xs font-semibold tracking-wider text-[var(--text-secondary)] uppercase"
+              >
+                Career Organization
+              </h3>
+              <ul className="divide-y divide-[var(--border-default)] rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)]">
+                {DASHBOARD_SECTIONS.filter((s) =>
+                  ['profiles', 'radar', 'applications'].includes(s.id),
+                ).map((sec) => {
+                  const Icon = SECTION_ICONS[sec.id];
+                  return (
+                    <li key={sec.id}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          selectSection(sec.id);
+                        }}
+                        className="cd-transition flex w-full items-center justify-between gap-4 px-4 py-3 text-left hover:bg-[var(--bg-selected)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--focus-ring)]"
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--border-default)] bg-[var(--bg-sidebar)] text-[var(--brand-accent)]">
+                            <Icon className="h-4 w-4" aria-hidden="true" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-[13px] font-semibold text-[var(--text-primary)]">
+                              {sec.label}
+                            </p>
+                            <p className="truncate text-xs text-[var(--text-secondary)]">
+                              {sec.description}
+                            </p>
+                          </div>
+                        </div>
+                        <ChevronRight
+                          className="h-4 w-4 shrink-0 text-[var(--text-secondary)]"
+                          aria-hidden="true"
+                        />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          </div>
+        );
+
       case 'radar':
-        return <Radar className="h-4 w-4" aria-hidden="true" />;
+        return (
+          <EmptyState
+            icon={<Radar className="h-4 w-4" aria-hidden="true" />}
+            title="No saved job searches yet"
+            description="Job Radar will help you organize saved searches, capture permitted listings, remove duplicates, and score role fit locally without external AI."
+          />
+        );
+
+      case 'profiles':
+        return (
+          <EmptyState
+            icon={<FileText className="h-4 w-4" aria-hidden="true" />}
+            title="No profile snapshots yet"
+            description="Profile Manager will let you review your Naukri profile, craft truthful headline drafts, and maintain versioned local snapshots."
+          />
+        );
+
       case 'scheduler':
-        return <CalendarClock className="h-4 w-4" aria-hidden="true" />;
-      case 'tracker':
-        return <Briefcase className="h-4 w-4" aria-hidden="true" />;
+        return (
+          <EmptyState
+            icon={<CalendarClock className="h-4 w-4" aria-hidden="true" />}
+            title="No schedules configured"
+            description="Create recurring weekly reminders for profile reviews and follow-ups with automatic missed-run recovery when your browser reopens."
+          />
+        );
+
+      case 'applications':
+        return (
+          <EmptyState
+            icon={<Briefcase className="h-4 w-4" aria-hidden="true" />}
+            title="No tracked applications"
+            description="Save opportunities, track application stages from saved to offer, set follow-up dates, and keep private interview notes locally."
+          />
+        );
+
+      case 'activity':
+        return (
+          <EmptyState
+            icon={<History className="h-4 w-4" aria-hidden="true" />}
+            title="No recent activity"
+            description="Scheduled reminders, profile snapshots, and application updates will be logged here as you use CareerDot."
+          />
+        );
+
+      case 'settings':
+        return (
+          <div className="space-y-8">
+            <section aria-labelledby="appearance-heading">
+              <h3
+                id="appearance-heading"
+                className="mb-3 text-xs font-semibold tracking-wider text-[var(--text-secondary)] uppercase"
+              >
+                Appearance
+              </h3>
+              <div className="divide-y divide-[var(--border-default)] rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)]">
+                <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+                  <div>
+                    <p className="text-[13px] font-medium text-[var(--text-primary)]">Theme</p>
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      Currently using {resolved} appearance.
+                    </p>
+                  </div>
+                  <SegmentedControl<ThemePreference>
+                    label="Theme"
+                    value={preference}
+                    onChange={setPreference}
+                    options={[
+                      { value: 'system', label: 'System' },
+                      { value: 'light', label: 'Light' },
+                      { value: 'dark', label: 'Dark' },
+                    ]}
+                  />
+                </div>
+                <div className="px-4 py-2.5 text-xs text-[var(--text-secondary)]">
+                  Theme preference is saved per extension origin for now and will unify across
+                  extension storage in the persistence update.
+                </div>
+              </div>
+            </section>
+
+            <section aria-labelledby="privacy-heading">
+              <h3
+                id="privacy-heading"
+                className="mb-3 text-xs font-semibold tracking-wider text-[var(--text-secondary)] uppercase"
+              >
+                Privacy & Data
+              </h3>
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3.5">
+                <div>
+                  <p className="text-[13px] font-medium text-[var(--text-primary)]">
+                    Local-first guarantees
+                  </p>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Zero backend, zero telemetry, zero credential storage.
+                  </p>
+                </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setPrivacyDialogOpen(true);
+                  }}
+                >
+                  View Guarantees
+                </Button>
+              </div>
+            </section>
+
+            <section aria-labelledby="diagnostics-heading">
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <h3
+                  id="diagnostics-heading"
+                  className="text-xs font-semibold tracking-wider text-[var(--text-secondary)] uppercase"
+                >
+                  Diagnostics
+                </h3>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  leftIcon={<RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
+                  onClick={() => {
+                    void refreshWorker();
+                  }}
+                >
+                  Check Connection
+                </Button>
+              </div>
+
+              <div aria-live="polite">
+                {workerState.status === 'loading' && (
+                  <LoadingState label="Checking extension background service…" />
+                )}
+                {workerState.status === 'error' && (
+                  <ErrorState
+                    title="Background service unavailable"
+                    message={workerState.message}
+                    action={
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                          void refreshWorker();
+                        }}
+                      >
+                        Retry
+                      </Button>
+                    }
+                  />
+                )}
+                {workerState.status === 'connected' && (
+                  <dl
+                    className="divide-y divide-[var(--border-default)] rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] text-xs"
+                    data-testid="dashboard-sw-info"
+                  >
+                    <div className="flex items-center justify-between px-4 py-2.5">
+                      <dt className="text-[var(--text-secondary)]">Service Worker</dt>
+                      <dd>
+                        <StatusIndicator tone="success" label={workerState.data.type} />
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between px-4 py-2.5">
+                      <dt className="text-[var(--text-secondary)]">Extension Version</dt>
+                      <dd className="tabular-nums font-mono text-[var(--text-primary)]">
+                        {workerState.data.version}
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between px-4 py-2.5">
+                      <dt className="text-[var(--text-secondary)]">Last Checked</dt>
+                      <dd className="tabular-nums font-mono text-[var(--text-primary)]">
+                        {workerState.data.timestamp}
+                      </dd>
+                    </div>
+                  </dl>
+                )}
+              </div>
+            </section>
+
+            <Dialog
+              open={privacyDialogOpen}
+              onClose={() => {
+                setPrivacyDialogOpen(false);
+              }}
+              title="CareerDot Privacy Guarantees"
+              description="Local-first Manifest V3 architecture"
+              footer={
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => {
+                    setPrivacyDialogOpen(false);
+                  }}
+                >
+                  Done
+                </Button>
+              }
+            >
+              <ul className="list-disc space-y-1.5 pl-4 text-xs">
+                <li>All data remains on your device unless you explicitly export it.</li>
+                <li>No passwords, authentication cookies, or access tokens are ever stored.</li>
+                <li>No runtime AI/LLM calls, paid APIs, or external analytics.</li>
+                <li>Browser permissions are requested incrementally only when required.</li>
+              </ul>
+            </Dialog>
+          </div>
+        );
     }
   };
 
   return (
-    <div className="flex min-h-screen bg-zinc-50 text-zinc-900">
-      <aside className="w-56 shrink-0 border-r border-zinc-200 bg-white p-4">
-        <div className="mb-6">
-          <h1 className="text-base font-semibold tracking-tight text-zinc-900">CareerDot</h1>
-          <p className="text-xs text-zinc-500">Foundation UI — Phase 01</p>
+    <div className="flex min-h-screen flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)] md:flex-row">
+      <div className="flex h-12 items-center justify-between border-b border-[var(--border-default)] bg-[var(--bg-sidebar)] px-4 md:hidden">
+        <div className="flex items-center gap-2">
+          <BrandMark size={20} className="text-[var(--text-primary)]" />
+          <span className="text-[14px] font-semibold tracking-tight">CareerDot</span>
+        </div>
+        <IconButton
+          aria-label={mobileNavOpen ? 'Close navigation menu' : 'Open navigation menu'}
+          aria-expanded={mobileNavOpen}
+          size="sm"
+          onClick={() => {
+            setMobileNavOpen((prev) => !prev);
+          }}
+        >
+          {mobileNavOpen ? (
+            <X className="h-4 w-4" aria-hidden="true" />
+          ) : (
+            <Menu className="h-4 w-4" aria-hidden="true" />
+          )}
+        </IconButton>
+      </div>
+
+      <aside
+        className={`${
+          mobileNavOpen ? 'flex' : 'hidden'
+        } w-full shrink-0 flex-col border-b border-[var(--border-default)] bg-[var(--bg-sidebar)] px-3 py-3 md:flex md:w-[228px] md:border-r md:border-b-0`}
+      >
+        <div className="mb-4 hidden h-9 items-center gap-2.5 px-2 md:flex">
+          <BrandMark size={22} />
+          <h1 className="text-[14px] font-semibold tracking-tight text-[var(--text-primary)]">
+            CareerDot
+          </h1>
         </div>
 
-        <nav aria-label="Primary modules" className="space-y-1">
-          {MODULES.map((mod) => {
-            const isActive = mod.id === activeModule;
-            return (
-              <button
-                key={mod.id}
-                type="button"
-                onClick={() => {
-                  setActiveModule(mod.id);
-                }}
-                aria-current={isActive ? 'page' : undefined}
-                className={`flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-xs font-medium focus-visible:outline-2 focus-visible:outline-blue-600 ${
-                  isActive
-                    ? 'bg-blue-50 text-blue-700'
-                    : 'text-zinc-700 hover:bg-zinc-100 hover:text-zinc-900'
-                }`}
-              >
-                {renderIcon(mod.id)}
-                <span>{mod.label}</span>
-              </button>
-            );
-          })}
+        <nav aria-label="Workspace sections" className="flex flex-1 flex-col gap-5">
+          {renderNavGroup('workspace', 'Workspace')}
+          {renderNavGroup('planning', 'Planning')}
+          <div className="mt-auto border-t border-[var(--border-subtle)] pt-3">
+            {renderNavGroup('system')}
+          </div>
         </nav>
       </aside>
 
-      <main className="flex-1 p-8">
-        <div className="mx-auto max-w-3xl">
-          <div className="mb-6 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-            Temporary Foundation UI (Phase 01). Complete design system and product modules will be
-            implemented in Phases 02–07.
-          </div>
-
-          <header className="mb-6 flex items-center justify-between border-b border-zinc-200 pb-4">
-            <div>
-              <h2 className="text-lg font-semibold text-zinc-900">{current?.label}</h2>
-              <p className="text-xs text-zinc-500">{current?.phase}</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => void pingBackground()}
-              className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 focus-visible:outline-2 focus-visible:outline-blue-600"
-            >
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-              Ping Service Worker
-            </button>
-          </header>
-
-          <section className="rounded-md border border-zinc-200 bg-white p-4" aria-live="polite">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
-              Extension Health
-            </h3>
-            {swInfo && (
-              <dl className="mt-3 grid grid-cols-3 gap-4 text-xs" data-testid="dashboard-sw-info">
-                <div>
-                  <dt className="text-zinc-500">Status</dt>
-                  <dd className="mt-0.5 font-medium text-emerald-700">{swInfo.type}</dd>
-                </div>
-                <div>
-                  <dt className="text-zinc-500">Version</dt>
-                  <dd className="mt-0.5 font-mono text-zinc-900">{swInfo.version}</dd>
-                </div>
-                <div>
-                  <dt className="text-zinc-500">Timestamp</dt>
-                  <dd className="mt-0.5 font-mono text-zinc-900">{swInfo.timestamp}</dd>
-                </div>
-              </dl>
-            )}
-            {swError && (
-              <p className="mt-2 text-xs text-red-700" data-testid="dashboard-sw-error">
-                {swError}
-              </p>
-            )}
-            {!swInfo && !swError && <p className="mt-2 text-xs text-zinc-500">Connecting…</p>}
-          </section>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex h-12 items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-6 sm:px-10">
+          <span className="text-xs font-medium text-[var(--text-secondary)]">
+            {currentMeta?.label ?? 'Today'}
+          </span>
+          <div className="flex items-center gap-2">{renderToolbarActions()}</div>
         </div>
-      </main>
+
+        <main className="min-w-0 flex-1 px-6 py-7 sm:px-10 sm:py-8">
+          <div className="mx-auto max-w-4xl space-y-6">
+            <PageHeader
+              title={currentMeta?.label ?? 'Today'}
+              description={currentMeta?.description}
+            />
+            {renderSectionContent()}
+          </div>
+        </main>
+      </div>
     </div>
   );
 }

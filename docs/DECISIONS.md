@@ -62,3 +62,10 @@
 - **Context**: Downloading Playwright's bundled Chromium (~597 MB) locally consumes significant disk space when Google Chrome is already installed on the developer machine.
 - **Decision**: Retain `@playwright/test` and `tests/e2e/` for **GitHub Actions CI** execution. Never download additional Playwright browsers locally without explicit user approval; use the existing local **Google Chrome** installation for manual unpacked-extension verification.
 - **Consequences**: Zero local Playwright browser cache footprint; automated E2E coverage preserved in CI.
+
+## ADR-010: Warm-Neutral Brand Identity & Monochromatic Primary Actions (Phase 02.1)
+
+- **Status**: Accepted (Phase 02.1 Redesign)
+- **Context**: Generic blue-accent UI, developer-facing health/phase panels, and an initial-letter badge made Phase 02 feel like a developer config panel rather than a calm career productivity utility.
+- **Decision**: Adopt the geometric **Polar Orbit** SVG/PNG brand mark (`16`, `32`, `48`, `128` px), a warm-neutral ivory/charcoal/taupe palette (`#FAF9F6`/`#20201E`/`#78664F` light; `#141414`/`#F3F1ED`/`#B6A48A` dark), monochromatic primary buttons, user-centered `Today` and `Upcoming` sections, and move technical service-worker diagnostics into `Settings > Diagnostics`.
+- **Consequences**: Distinct, restrained native-utility aesthetic with WCAG 2.2 AA contrast and zero developer jargon in primary workflows.

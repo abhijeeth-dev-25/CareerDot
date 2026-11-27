@@ -1,1 +1,100 @@
 @import 'tailwindcss';
+
+:root {
+  color-scheme: light;
+  --bg-canvas: #faf9f6;
+  --bg-sidebar: #f0efeb;
+  --bg-surface: #ffffff;
+  --bg-subtle: #e9e7e2;
+  --bg-selected: rgba(32, 32, 30, 0.07);
+  --bg-elevated: #ffffff;
+  --border-default: #e2e0da;
+  --border-subtle: rgba(32, 32, 30, 0.08);
+  --border-strong: #cfcbc2;
+  --text-primary: #20201e;
+  --text-secondary: #666560;
+  --text-muted: #666560;
+  --nav-text-inactive: #474642;
+  --brand-accent: #78664f;
+  --accent-primary: #78664f;
+  --action-primary-bg: #20201e;
+  --action-primary-hover: #353532;
+  --action-primary-fg: #faf9f6;
+  --accent-subtle: rgba(120, 102, 79, 0.12);
+  --status-success-fg: #1b6b3a;
+  --status-success-bg: #eef7f1;
+  --status-warning-fg: #8c5308;
+  --status-warning-bg: #fbf4e6;
+  --status-danger-fg: #a12626;
+  --status-danger-bg: #fbeeee;
+  --status-info-fg: #78664f;
+  --status-info-bg: rgba(120, 102, 79, 0.1);
+  --focus-ring: #78664f;
+  --transition-fast: 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg-canvas: #141414;
+  --bg-sidebar: #191919;
+  --bg-surface: #242424;
+  --bg-subtle: #2c2c2b;
+  --bg-selected: rgba(243, 241, 237, 0.09);
+  --bg-elevated: #242424;
+  --border-default: #2e2e2d;
+  --border-subtle: rgba(243, 241, 237, 0.09);
+  --border-strong: #424240;
+  --text-primary: #f3f1ed;
+  --text-secondary: #999894;
+  --text-muted: #999894;
+  --nav-text-inactive: #c6c4be;
+  --brand-accent: #b6a48a;
+  --accent-primary: #b6a48a;
+  --action-primary-bg: #f3f1ed;
+  --action-primary-hover: #e2dfd9;
+  --action-primary-fg: #141414;
+  --accent-subtle: rgba(182, 164, 138, 0.14);
+  --status-success-fg: #6bd090;
+  --status-success-bg: rgba(107, 208, 144, 0.12);
+  --status-warning-fg: #eab354;
+  --status-warning-bg: rgba(234, 179, 84, 0.12);
+  --status-danger-fg: #eb7a7a;
+  --status-danger-bg: rgba(235, 122, 122, 0.12);
+  --status-info-fg: #b6a48a;
+  --status-info-bg: rgba(182, 164, 138, 0.14);
+  --focus-ring: #b6a48a;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --transition-fast: 0ms;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1.5;
+  letter-spacing: -0.005em;
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.cd-transition {
+  transition-property: color, background-color, border-color, opacity, box-shadow, transform;
+  transition-duration: var(--transition-fast);
+}

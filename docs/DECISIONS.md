@@ -19,7 +19,7 @@
 - **Status**: Accepted (Updated in Phase 00 Review)
 - **Context**: All data must remain local. On Chrome 114+, `chrome.storage.local` provides a **10 MB** quota and works identically in MV3 service workers and extension pages.
 - **Decision**: Use `chrome.storage.local` (not `sync` and not IndexedDB) with a versioned schema (`schemaVersion: 1`), record-size validation, bounded history arrays (`ExecutionLog <= 200`, `ProfileSnapshot <= 50`), `getBytesInUse()` monitoring, quota-error handling, and `TRUSTED_CONTEXTS` access restriction where supported. Do **not** request `unlimitedStorage`.
-- **Consequences**: Simple atomic reads/writes, easy JSON export/import, and safe operation within the 10 MB quota.
+- **Consequences**: Single-call batch reads/writes (not formal multi-operation database transactions), easy JSON export/import, and safe operation within the 10 MB quota.
 
 ## ADR-004: `chrome.alarms` + Persisted State for MV3 Scheduling (Phase 04)
 
@@ -69,3 +69,10 @@
 - **Context**: Generic blue-accent UI, developer-facing health/phase panels, and an initial-letter badge made Phase 02 feel like a developer config panel rather than a calm career productivity utility.
 - **Decision**: Adopt the geometric **Polar Orbit** SVG/PNG brand mark (`16`, `32`, `48`, `128` px), a warm-neutral ivory/charcoal/taupe palette (`#FAF9F6`/`#20201E`/`#78664F` light; `#141414`/`#F3F1ED`/`#B6A48A` dark), monochromatic primary buttons, user-centered `Today` and `Upcoming` sections, and move technical service-worker diagnostics into `Settings > Diagnostics`.
 - **Consequences**: Distinct, restrained native-utility aesthetic with WCAG 2.2 AA contrast and zero developer jargon in primary workflows.
+
+## ADR-011: Serialized Background StorageController & Chrome 114+ Baseline (Phase 03)
+
+- **Status**: Accepted
+- **Context**: `chrome.storage.local` does not provide multi-key database transactions, and concurrent read-modify-write requests from Popup and Dashboard could cause lost updates. Additionally, `10 MB` local storage quota and `setAccessLevel('TRUSTED_CONTEXTS')` require modern Chrome.
+- **Decision**: Set `minimum_chrome_version: "114"` in the manifest, route all storage mutations through `StorageController` in the background service worker using a serialized async write queue (`enqueueWrite`) that reads fresh state from `chrome.storage.local` on every step, and synchronize UI contexts via `browser.storage.onChanged`.
+- **Consequences**: Prevents lost updates across Popup and Dashboard without keeping critical state in service-worker memory or introducing external database abstractions.

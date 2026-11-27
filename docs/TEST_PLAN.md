@@ -7,7 +7,8 @@ CareerDot uses a three-layer testing pyramid:
 1. **Unit Tests (Vitest + `wxt/testing/fake-browser`)**:
    - Pure domain logic: rule-based matching & scoring explanation, URL canonicalization, duplicate fingerprinting, headline draft validation, schedule next-occurrence & missed-run recovery, statistics calculation.
    - Foundation & Navigation: `PING`/`PONG` Zod validation, fail-closed sender identity check, structured `sendPing()` errors, `?section=` deep-link parsing & URL building, `ThemePreference` resolution & safe fallback.
-   - Validation & Persistence: Zod v4 schema parsing (valid + malformed inputs), storage migrations (`v1 -> vN`), export/import round-trip, quota pruning (Phase 03+).
+   - Validation & Persistence: Zod v4 schema parsing (valid + malformed inputs, URL protocol checks, unique IDs/weekdays, referential integrity, 2 MB collection / 8 MB import limits), storage migrations (`v1 -> vN`, idempotency, future version rejection, interrupted backup recovery), serialized reads/writes, queue recovery after rejected writes, export/import round-trip, inactive-on-restore automation, FIFO retention (`ExecutionLog <= 200`, `ProfileSnapshot <= 50`), and atomic workspace reset preserving unrelated keys (Phase 03).
+   - Theme & Settings UI: Legacy `careerdot.theme.v1` migration (including background-first init ordering and concurrency), canonical theme preservation, `storage.onChanged` cross-context sync, strict extension-page sender validation, and Settings `Data & Privacy` usage/export/import/reset flows (Phase 03).
    - MV3 Background Logic: Alarm firing, idempotent `executionKey` deduplication, bounded retries, message sender validation (Phase 04+).
 2. **Component & Accessibility Tests (Vitest + React Testing Library)**:
    - Shared UI primitives (`Button`, `IconButton`, `Input`, `Select`, `Checkbox`, `Switch`, `StatusIndicator`, `Tooltip`, `Dialog`, `EmptyState`, `LoadingState`, `ErrorState`).

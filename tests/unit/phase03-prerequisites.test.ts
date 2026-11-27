@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest';
+import {
+  PRE_MIGRATION_BACKUP_KEY,
+  STORAGE_KEYS,
+  StorageController,
+  createBrowserStorageAdapter,
+  initializeOrMigrateStorage,
+} from '@/src/shared/storage';
+
+const NOW = new Date('2026-11-28T00:00:00.000Z');
+
+describe('Phase 03 final prerequisites', () => {
+  it('reimports a large valid pretty-printed exported backup including envelope overhead', async () => {
+    const adapter = createBrowserStorageAdapter();
+    const controller = new StorageController(adapter);
+    await controller.initialize('dark', NOW, true);
+
+    // Seed substantial valid profile & radar records
+    const exported = await controller.exportBackup(NOW);
+    exported.data.profile.draft = {
+      id: 'draft-1',
+      headline: 'Staff Engineer | Distributed Systems & Chrome Extensions',
+      summary: 'A'.repeat(3500),
+      skills: Array.from({ length: 40 }, (_, i) => `Skill-${String(i)}`),
+      targetRoles: ['Staff Engineer', 'Principal Frontend Engineer'],
+      experienceYears: 9,
+      updatedAt: NOW.toISOString(),
+    };
+
+    const prettyJson = JSON.stringify(exported, null, 2);
+    const result = await controller.importBackup(prettyJson, NOW);
+    expect(result.settings.theme).toBe('dark');
+    expect(result.preview.hasProfileDraft).toBe(true);
+  });
+
+  it('ignores stale migration recovery markers whose fromVersion does not match current meta.schemaVersion', async () => {
+    const adapter = createBrowserStorageAdapter();
+    await adapter.set({
+      [STORAGE_KEYS.META]: { schemaVersion: 2, installedAt: NOW.toISOString() },
+      [STORAGE_KEYS.SETTINGS]: {
+        theme: 'dark',
+        graceWindowMinutes: 90,
+        notificationsEnabled: true,
+        naukriIntegrationEnabled: false,
+        updatedAt: NOW.toISOString(),
+      },
+      [STORAGE_KEYS.PROFILE]: { draft: null, snapshots: [] },
+      [STORAGE_KEYS.RADAR]: { savedSearches: [], jobs: [] },
+      [STORAGE_KEYS.SCHEDULER]: { tasks: [], logs: [] },
+      [STORAGE_KEYS.TRACKER]: { applications: [] },
+      // Stale v1 marker left behind from an older version
+      [PRE_MIGRATION_BACKUP_KEY]: {
+        fromVersion: 1,
+        state: {
+          [STORAGE_KEYS.SETTINGS]: {
+            theme: 'light',
+            graceWindowMinutes: 15,
+            notificationsEnabled: false,
+            naukriIntegrationEnabled: false,
+            updatedAt: NOW.toISOString(),
+          },
+        },
+      },
+    });
+
+    const res = await initializeOrMigrateStorage(adapter, {
+      targetVersion: 3,
+      migrations: { 2: (s) => s },
+      now: NOW,
+    });
+
+    expect(res.migratedSchema).toBe(true);
+    expect(res.meta.schemaVersion).toBe(3);
+    // Must keep v2's 'dark' / 90, NOT restore v1's 'light' / 15
+    expect(res.settings.theme).toBe('dark');
+    expect(res.settings.graceWindowMinutes).toBe(90);
+    expect((await adapter.get(PRE_MIGRATION_BACKUP_KEY))[PRE_MIGRATION_BACKUP_KEY]).toBeUndefined();
+  });
+});

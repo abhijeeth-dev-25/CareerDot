@@ -4,7 +4,7 @@ export const ThemePreferenceSchema = z.enum(['light', 'dark', 'system']);
 export type ThemePreference = z.infer<typeof ThemePreferenceSchema>;
 export type ResolvedTheme = 'light' | 'dark';
 
-const THEME_STORAGE_KEY = 'careerdot.theme.v1';
+export const LEGACY_THEME_STORAGE_KEY = 'careerdot.theme.v1';
 
 /**
  * Resolves a ThemePreference against the OS color-scheme media query.
@@ -30,25 +30,45 @@ export function getSystemPrefersDark(): boolean {
 }
 
 /**
- * Reads the persisted Phase 02 theme preference from localStorage.
- * Note: Extension-wide chrome.storage.local persistence is deferred to Phase 03.
+ * Reads the legacy Phase 02 theme preference from localStorage if valid, or undefined.
  */
-export function readThemePreference(): ThemePreference {
+export function readLegacyThemePreference(): ThemePreference | undefined {
   try {
-    const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
+    const raw = window.localStorage.getItem(LEGACY_THEME_STORAGE_KEY);
+    if (raw === null) {
+      return undefined;
+    }
     const parsed = ThemePreferenceSchema.safeParse(raw);
-    return parsed.success ? parsed.data : 'system';
+    return parsed.success ? parsed.data : undefined;
   } catch {
-    return 'system';
+    return undefined;
   }
 }
 
 /**
- * Saves the Phase 02 theme preference to localStorage (best-effort).
+ * Removes legacy localStorage theme key after canonical chrome.storage.local migration.
+ */
+export function clearLegacyThemePreference(): void {
+  try {
+    window.localStorage.removeItem(LEGACY_THEME_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors in restricted environments.
+  }
+}
+
+/**
+ * Reads the legacy localStorage theme preference with 'system' fallback.
+ */
+export function readThemePreference(): ThemePreference {
+  return readLegacyThemePreference() ?? 'system';
+}
+
+/**
+ * Writes the legacy localStorage theme preference (best-effort, used as initial render hint).
  */
 export function writeThemePreference(preference: ThemePreference): void {
   try {
-    window.localStorage.setItem(THEME_STORAGE_KEY, preference);
+    window.localStorage.setItem(LEGACY_THEME_STORAGE_KEY, preference);
   } catch {
     // Ignore storage errors in restricted environments.
   }

@@ -44,7 +44,15 @@ test.describe('CareerDot Extension Smoke Tests (CI)', () => {
 
       await dashboardPage.getByRole('button', { name: /^Settings/i }).click();
       await expect(dashboardPage.getByTestId('dashboard-sw-info')).toContainText('PONG');
+      await expect(dashboardPage.getByTestId('storage-usage-text')).toContainText('/ 10.00 MB');
+      await expect(dashboardPage.getByRole('button', { name: /Export Backup/i })).toBeVisible();
+      await expect(dashboardPage.getByRole('button', { name: /Import Backup/i })).toBeVisible();
+      await expect(dashboardPage.getByRole('button', { name: /Reset Workspace/i })).toBeVisible();
+
       await dashboardPage.getByRole('radio', { name: 'Dark' }).click();
+      await expect(dashboardPage.locator('html')).toHaveAttribute('data-theme', 'dark');
+
+      await dashboardPage.reload();
       await expect(dashboardPage.locator('html')).toHaveAttribute('data-theme', 'dark');
     } finally {
       await context.close();

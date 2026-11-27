@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
+import { DataPrivacySection } from '@/src/features/settings/DataPrivacySection';
 import { sendPing, type PongResponse } from '@/src/shared/messaging/ping';
 import {
   DASHBOARD_SECTIONS,
@@ -326,39 +327,17 @@ export function DashboardApp() {
                   />
                 </div>
                 <div className="px-4 py-2.5 text-xs text-[var(--text-secondary)]">
-                  Theme preference is saved per extension origin for now and will unify across
-                  extension storage in the persistence update.
+                  Theme preference is saved in local extension storage and synchronized across popup
+                  and dashboard.
                 </div>
               </div>
             </section>
 
-            <section aria-labelledby="privacy-heading">
-              <h3
-                id="privacy-heading"
-                className="mb-3 text-xs font-semibold tracking-wider text-[var(--text-secondary)] uppercase"
-              >
-                Privacy & Data
-              </h3>
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3.5">
-                <div>
-                  <p className="text-[13px] font-medium text-[var(--text-primary)]">
-                    Local-first guarantees
-                  </p>
-                  <p className="text-xs text-[var(--text-secondary)]">
-                    Zero backend, zero telemetry, zero credential storage.
-                  </p>
-                </div>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    setPrivacyDialogOpen(true);
-                  }}
-                >
-                  View Guarantees
-                </Button>
-              </div>
-            </section>
+            <DataPrivacySection
+              onOpenGuarantees={() => {
+                setPrivacyDialogOpen(true);
+              }}
+            />
 
             <section aria-labelledby="diagnostics-heading">
               <div className="mb-3 flex items-center justify-between gap-2">

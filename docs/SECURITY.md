@@ -29,7 +29,7 @@ CareerDot operates entirely on the user's local machine. The primary threat vect
 Permissions are added **incrementally** only in the phase that requires them:
 
 - **Phase 01 (Foundation)**: Zero extra manifest permissions (`permissions: []`). Opening `dashboard.html` from the popup and `chrome.runtime` messaging between extension pages require no additional permissions.
-- **Phase 03 (Storage Engine)**: Add `"storage"` and restrict `chrome.storage.local` access level to `TRUSTED_CONTEXTS` where supported. Do **not** request `"unlimitedStorage"`.
+- **Phase 03 (Storage Engine)**: Add `"storage"` and `minimum_chrome_version: "114"`; restrict `chrome.storage.local` access level to `TRUSTED_CONTEXTS` where supported (`setAccessLevel`); enforce `sender.id === runtimeId` and explicit extension-page origin + path (`/popup.html` or `/dashboard.html`) verification on all `STORAGE_*` operations (reads, exports, and mutations); enforce 8 MB JSON import size limits, `http:`/`https:` URL validation, referential integrity, and inactive-by-default restoration for imported tasks and integrations. Do **not** request `"unlimitedStorage"`.
 - **Phase 04 (Scheduler Engine)**: Add `"alarms"` and `"notifications"`.
 - **Phase 05 (Naukri Profile Manager)**: Add `"optional_host_permissions"` preferring exact HTTPS origins (e.g., `["https://www.naukri.com/*"]`) over broad wildcards wherever practical, requested **only** on explicit user opt-in via `chrome.permissions.request()`.
 - **No `tabs`, `scripting`, `cookies`, or `<all_urls>`** without a documented feature requirement and explicit user consent. If optional permission is denied or revoked, CareerDot degrades gracefully to manual import/copy-paste workflows.

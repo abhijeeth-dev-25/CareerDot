@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Phase 03 — Storage and Persistence Engine
+
+- Added `"storage"` manifest permission and `minimum_chrome_version: "114"` in `wxt.config.ts` with `TRUSTED_CONTEXTS` access restriction where supported.
+- Implemented versioned Zod v4 schemas (`src/shared/storage/schemas.ts`) for `SchemaMeta`, `UserSettings`, `ProfileDraft`, `ProfileSnapshot`, `ScheduledTask`, `ExecutionLog`, `SavedSearch`, `JobOpportunity`, `ApplicationRecord`, and `CareerDotBackupV1`.
+- Built thin `StorageAdapter` (`src/shared/storage/adapter.ts`), idempotent `initializeOrMigrateStorage` pipeline (`src/shared/storage/migrations.ts`), and serialized `StorageController` (`src/shared/storage/controller.ts`) with FIFO retention caps (`ExecutionLog <= 200`, `ProfileSnapshot <= 50`).
+- Added Zod-validated runtime storage message contracts (`src/shared/messaging/runtime.ts`, `storageClient.ts`) with fail-closed sender ID and extension-page URL verification.
+- Migrated `careerdot.theme.v1` `localStorage` preference into `chrome.storage.local` and added `browser.storage.onChanged` synchronization across Popup and Dashboard (`src/shared/theme/ThemeProvider.tsx`).
+- Built Settings `Data & Privacy` UI (`src/features/settings/DataPrivacySection.tsx`) with actual `getBytesInUse()` storage usage, JSON backup export, validated previewed import, and workspace reset with export-first option.
+- Added 37 new unit, integration, security, reliability-regression, and component tests (63/63 tests passing across 12 files) and updated CI E2E smoke test.
+- Completed Phase 03 independent reliability review (`docs/PHASE_03_REVIEW.md`): fixed background-before-UI legacy theme migration ordering (`legacyThemeChecked`), enforced `WorkspaceDataSchema` referential integrity and unique IDs/weekdays, disabled imported automation/integrations on restore, tightened `STORAGE_*` sender path checks, and removed production `getBytesInUse()` fallback.
+
 ### Phase 02.1 — Premium Product Design Revision
 
 - Designed original **Polar Orbit** geometric SVG brand mark (`src/shared/ui/BrandMark.tsx`) and generated anti-aliased `16`, `32`, `48`, and `128` px PNG icons (`public/icons/`).

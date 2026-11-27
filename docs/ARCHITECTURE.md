@@ -1,0 +1,96 @@
+# CareerDot — System Architecture
+
+## 1. Architectural Principles
+
+- **Feature-based modular structure**: Domain modules own their types, schemas, business logic, and UI components.
+- **Strict layer separation**:
+  1. **UI Layer** (`entrypoints/popup`, `entrypoints/dashboard`, `src/features/*/components`): Pure presentation and user interaction; communicates with background via typed message contracts or validated storage reads.
+  2. **Application / Service Layer** (`src/features/*/services`): Orchestrates use cases, enforces invariants, and coordinates repositories.
+  3. **Domain Layer** (`src/features/*/domain`): Pure TypeScript functions (matching engine, duplicate detector, schedule calculator, headline formatter)—zero browser API dependencies, 100% unit-testable.
+  4. **Validation Layer** (`src/shared/validation`, `src/features/*/schemas`): Zod v4 schemas for all storage entities, runtime messages, and imports.
+  5. **Infrastructure / Browser Layer** (`src/shared/storage`, `src/shared/messaging`, `src/shared/alarms`, `src/platform/*`): Wraps `chrome.storage`, `chrome.alarms`, `chrome.notifications`, `chrome.tabs`, and platform DOM adapters.
+
+## 2. Proposed Repository Layout
+
+```text
+CareerDot/
+├── docs/                       # Product, architecture, design, security, QA docs
+├── entrypoints/
+│   ├── background.ts           # MV3 Service Worker (top-level listeners only)
+│   ├── popup/                  # Compact Chrome Popup React app
+│   └── dashboard/              # Full-tab Dashboard React app
+├── src/
+│   ├── features/
+│   │   ├── profile/            # Profile Manager (Naukri review, drafts, history)
+│   │   ├── radar/              # Job Radar (searches, capture, matching, dedupe)
+│   │   ├── scheduler/          # Scheduler (alarms, recovery, history)
+│   │   ├── tracker/            # Application Tracker (statuses, follow-ups, stats)
+│   │   └── settings/           # Theme, permissions, export/import, reset
+│   ├── platform/
+│   │   ├── adapters.ts         # PlatformAdapter interface
+│   │   └── naukri/             # Naukri DOM parser (read-only, user-triggered)
+│   └── shared/
+│       ├── errors/             # CareerDotError hierarchy
+│       ├── messaging/          # Typed + Zod-validated message bus
+│       ├── storage/            # Versioned storage repository & migrations
+│       ├── ui/                 # Design system primitives
+│       └── utils/              # Date, URL canonicalization, hashing
+├── tests/
+│   ├── unit/                   # Vitest unit & component tests
+│   └── e2e/                    # Playwright extension E2E tests
+├── public/icons/               # Real 16x16, 48x48, 128x128 PNG icons
+└── wxt.config.ts               # WXT + MV3 + Tailwind v4 configuration
+```
+
+## 3. Manifest V3 Service Worker & Scheduler Architecture (Phase 04 Target)
+
+Chrome MV3 service workers terminate after ~30 seconds of inactivity. CareerDot is designed for **zero reliance on in-memory state**:
+
+- **Top-level listener registration**: `chrome.runtime.onInstalled`, `chrome.runtime.onStartup`, `chrome.alarms.onAlarm`, `chrome.runtime.onMessage`, and `chrome.notifications.onClicked` are registered synchronously at module evaluation time in `entrypoints/background.ts` (added incrementally as each module's phase is implemented).
+- **No `setTimeout`/`setInterval` for scheduling**: All future or recurring tasks use `chrome.alarms` backed by persisted `ScheduleRule` records in `chrome.storage.local`.
+- **Persistent Task Execution States**: Every scheduled run transitions through explicit persisted states: `pending` -> `running` -> `succeeded` | `failed` | `missed` | `uncertain`.
+- **Serialized Execution & Duplicate Prevention**: Background alarm and manual trigger handlers serialize execution per schedule via a persisted execution lock and deterministic `executionKey` (e.g., `${scheduleId}:${YYYY-MM-DD}:${HH:mm}`). Before running, the scheduler verifies that the slot has not already reached a terminal state.
+- **Startup Reconciliation & Missing Alarm Recovery**: On `runtime.onStartup` and `runtime.onInstalled`, the scheduler reconciles persisted enabled rules against `chrome.alarms.getAll()`, recreating any missing alarms.
+- **Stale Running-Task Recovery**: If the service worker terminates mid-execution leaving a task in `running` beyond a staleness threshold, startup reconciliation transitions it to `uncertain` (for external/third-party side effects) or `failed` (for pure local work), rather than blindly re-running.
+- **Missed-Run Policies & Local-Time Semantics**: Schedules evaluate against the user's local calendar/clock (`HH:mm` + weekday). If a planned run was missed while the browser was closed, policy determines whether to mark `missed` or emit a single recovery notification within a configurable grace window.
+- **Bounded Retries & Uncertain Executions**: Only idempotent local operations may use bounded retries with explicit timeouts; uncertain third-party actions are **never** blindly retried, and CareerDot does **not** promise exactly-once execution for external side effects.
+
+## 4. Typed Message Contracts
+
+All communication between Popup, Dashboard, Content Scripts, and Background Service Worker uses a discriminated union validated with Zod at the receiver boundary:
+
+```typescript
+// Conceptual contract (implemented in Phase 01/03)
+type RuntimeRequest =
+  | { type: 'PING' }
+  | { type: 'SCHEDULER_SYNC' }
+  | { type: 'SCHEDULER_RUN_NOW'; payload: { scheduleId: string } }
+  | { type: 'RADAR_CAPTURE_ACTIVE_TAB' }
+  | { type: 'DATA_EXPORT' }
+  | { type: 'DATA_IMPORT'; payload: { rawJson: string } };
+```
+
+- Every handler returns `Result<T, SerializedError>` (`{ ok: true, data }` | `{ ok: false, error }`).
+- Async `onMessage` listeners return `true` (or use WXT's promise-aware listener pattern) cleanly and catch all exceptions so the message channel never hangs.
+
+## 5. Data Model & Storage Schema (v1)
+
+All state is stored in `chrome.storage.local` under a versioned root key or namespaced keys with a `schemaVersion: 1` manifest:
+
+| Entity          | Key / Collection    | Purpose                                                                                        |
+| :-------------- | :------------------ | :--------------------------------------------------------------------------------------------- |
+| `SchemaMeta`    | `careerd_meta`      | `schemaVersion`, `installedAt`, `lastMigratedAt`                                               |
+| `AppSettings`   | `careerd_settings`  | Theme (`light`/`dark`/`system`), grace window, notification prefs, verified platform flags     |
+| `ProfileData`   | `careerd_profile`   | Base profile fields (skills, target roles, experience), `HeadlineDraft[]`, `ProfileSnapshot[]` |
+| `RadarData`     | `careerd_radar`     | `SavedSearch[]`, `JobOpportunity[]` (with `MatchExplanation` & `fingerprint`)                  |
+| `SchedulerData` | `careerd_scheduler` | `ScheduleRule[]`, `ExecutionLog[]` (bounded, e.g. last 200 entries)                            |
+| `TrackerData`   | `careerd_tracker`   | `ApplicationRecord[]` (status, followUpDate, notes, statusHistory)                             |
+
+### Storage Quota, Retention & Migrations
+
+- `chrome.storage.local` provides a **10 MB** quota on Chrome 114 and later. CareerDot will **not** request `unlimitedStorage`.
+- **Record-size validation & Retention**: Storage writes validate payload/record sizes before persisting; `ExecutionLog` (e.g., max 200 entries) and `ProfileSnapshot` (e.g., max 50 entries) use bounded FIFO retention policies.
+- **Usage Monitoring & Quota Error Handling**: The storage layer monitors usage via `chrome.storage.local.getBytesInUse()` and surfaces actionable quota-warning / `QuotaExceededError` recovery paths (prune old logs or export & clear).
+- **Context Restriction**: Where supported (`chrome.storage.local.setAccessLevel`), storage access is restricted to `TRUSTED_CONTEXTS` so untrusted content scripts cannot read or mutate user data directly.
+- **Migrations**: On startup or read, if `storedVersion < CURRENT_SCHEMA_VERSION`, a pure `migrateStorage(data)` pipeline runs sequentially (`v1 -> v2 -> ...`) after creating a pre-migration backup snapshot.
+- **Export / Import**: Exports a single Zod-validated JSON bundle (`CareerDotExportV1`) containing `exportedAt`, `schemaVersion`, and all user collections. Imports validate every field via Zod `safeParse` before committing.

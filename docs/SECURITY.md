@@ -1,0 +1,39 @@
+# CareerDot — Security & Privacy Specification
+
+## 1. Security Posture & Threat Model
+
+CareerDot operates entirely on the user's local machine. The primary threat vectors are:
+
+1. **Untrusted External DOM Content**: Web pages (e.g., job boards) may contain malicious scripts, XSS payloads, or deceptive markup.
+2. **Untrusted Imported Files**: User-imported JSON/CSV files may be malformed, oversized, or contain prototype-pollution / invalid URLs.
+3. **Inter-Context Messaging**: Messages arriving at the Background Service Worker could come from compromised content scripts or unexpected senders.
+4. **Over-privileged Permissions**: Requesting broad host permissions increases blast radius and Chrome Web Store review risk.
+
+## 2. Trust Boundaries & Defenses
+
+- **Strict Input Validation**: Every `chrome.runtime.onMessage` payload, imported file, and extracted page object is validated with **Zod** (`safeParse`) before touching business logic or storage. Unknown keys are stripped.
+- **Sender Verification**: Background message handlers inspect `sender.id === chrome.runtime.id` and restrict privileged actions (like `DATA_IMPORT`, `SCHEDULER_RUN_NOW`) to extension pages (`sender.url?.startsWith(chrome.runtime.getURL(''))`).
+- **Safe DOM Extraction**: Content scripts/adapters only read `textContent` / `innerText` and specific attributes (`href`), never `innerHTML`, and never inject unescaped HTML.
+- **URL Sanitization**: Any captured or imported URL is parsed with `new URL()` and restricted to `http:` or `https:` protocols (`javascript:`, `data:`, `file:` are rejected).
+- **No `eval` / Dynamic Code**: Strict MV3 Content Security Policy (`script-src 'self'; object-src 'self'`).
+
+## 3. Credential & Privacy Guarantees
+
+- **Zero Credential Storage**: CareerDot never asks for, reads, or stores passwords, session cookies, `localStorage` auth tokens, or OAuth tokens.
+- **No `cookies` or `webRequest` permissions**.
+- **No External Network Requests**: No analytics, no crash reporting servers, no AI API calls.
+- **Local-Only Persistence**: Uses `chrome.storage.local` exclusively (never `chrome.storage.sync`) so job search data never leaves the local profile unless explicitly exported by the user.
+
+## 4. Incremental Least-Privilege Permission Strategy
+
+Permissions are added **incrementally** only in the phase that requires them:
+
+- **Phase 01 (Foundation)**: Zero extra manifest permissions (`permissions: []`). Opening `dashboard.html` from the popup and `chrome.runtime` messaging between extension pages require no additional permissions.
+- **Phase 03 (Storage Engine)**: Add `"storage"` and restrict `chrome.storage.local` access level to `TRUSTED_CONTEXTS` where supported. Do **not** request `"unlimitedStorage"`.
+- **Phase 04 (Scheduler Engine)**: Add `"alarms"` and `"notifications"`.
+- **Phase 05 (Naukri Profile Manager)**: Add `"optional_host_permissions"` preferring exact HTTPS origins (e.g., `["https://www.naukri.com/*"]`) over broad wildcards wherever practical, requested **only** on explicit user opt-in via `chrome.permissions.request()`.
+- **No `tabs`, `scripting`, `cookies`, or `<all_urls>`** without a documented feature requirement and explicit user consent. If optional permission is denied or revoked, CareerDot degrades gracefully to manual import/copy-paste workflows.
+
+### Unattended Automation Guardrail
+
+- Unattended third-party profile submissions are **hard-disabled** in code and UI unless explicit platform permission is verified (`chrome.permissions.contains(...)`) AND the user has explicitly opted in. Even then, CareerDot never bypasses CAPTCHAs, anti-bot checks, or login walls.

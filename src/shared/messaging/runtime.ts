@@ -7,10 +7,18 @@ import {
 } from '@/src/features/scheduler/executor';
 import {
   CareerDotStorageError,
+  EmploymentTypeSchema,
+  FresherEligibilitySchema,
+  JobAvailabilityStatusSchema,
+  JobLifecycleStatusSchema,
+  JobSourceSchema,
   MaintenanceSessionStatusSchema,
   NonEmptyIdSchema,
   ProfileSnapshotSourceSchema,
+  RemotePreferenceSchema,
+  SafeHttpUrlSchema,
   ScheduledTaskKindSchema,
+  WorkArrangementSchema,
   type StorageController,
   type StorageErrorCode,
 } from '@/src/shared/storage';
@@ -44,6 +52,81 @@ const SchedulePayloadSchema = z.object({
   weekdays: z.array(z.number().int().min(0).max(6)).min(1).max(7),
   enabled: z.boolean(),
   notificationsEnabled: z.boolean(),
+});
+
+const SavedSearchPayloadSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  query: z.string().trim().min(1).max(300),
+  targetRoles: z.array(z.string().trim().min(1).max(100)).max(20).optional(),
+  location: z.string().trim().min(1).max(120).optional(),
+  preferredLocations: z.array(z.string().trim().min(1).max(100)).max(20).optional(),
+  remotePreference: RemotePreferenceSchema.optional(),
+  employmentTypes: z.array(EmploymentTypeSchema).max(5).optional(),
+  requiredSkills: z.array(z.string().trim().min(1).max(64)).max(30),
+  preferredSkills: z.array(z.string().trim().min(1).max(64)).max(30),
+  excludedKeywords: z.array(z.string().trim().min(1).max(64)).max(30),
+  minExperienceYears: z.number().min(0).max(60).optional(),
+  maxExperienceYears: z.number().min(0).max(60).optional(),
+  fresherOnly: z.boolean().optional(),
+  platforms: z.array(JobSourceSchema).max(7).optional(),
+});
+
+const JobOpportunityPayloadSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  company: z.string().trim().min(1).max(160),
+  url: SafeHttpUrlSchema,
+  source: JobSourceSchema.optional(),
+  sourceJobId: z.string().trim().min(1).max(160).optional(),
+  location: z.string().trim().min(1).max(160).optional(),
+  workArrangement: WorkArrangementSchema.optional(),
+  employmentType: EmploymentTypeSchema.optional(),
+  description: z.string().trim().min(1).max(15000).optional(),
+  requiredSkills: z.array(z.string().trim().min(1).max(64)).max(40).optional(),
+  preferredSkills: z.array(z.string().trim().min(1).max(64)).max(40).optional(),
+  mandatoryQualifications: z.array(z.string().trim().min(1).max(160)).max(20).optional(),
+  minExperienceYears: z.number().min(0).max(60).optional(),
+  maxExperienceYears: z.number().min(0).max(60).optional(),
+  fresherEligibility: FresherEligibilitySchema.optional(),
+  fresherEvidenceNote: z.string().trim().min(1).max(300).optional(),
+  salaryInfo: z.string().trim().min(1).max(160).optional(),
+  postedAt: z.string().trim().min(1).max(60).optional(),
+  notes: z.string().trim().min(1).max(2000).optional(),
+  savedSearchId: NonEmptyIdSchema.optional(),
+});
+
+const UpdateJobOpportunityPayloadSchema = z.object({
+  id: NonEmptyIdSchema,
+  title: z.string().trim().min(1).max(200).optional(),
+  company: z.string().trim().min(1).max(160).optional(),
+  location: z.string().trim().min(1).max(160).optional(),
+  workArrangement: WorkArrangementSchema.optional(),
+  employmentType: EmploymentTypeSchema.optional(),
+  description: z.string().trim().min(1).max(15000).optional(),
+  requiredSkills: z.array(z.string().trim().min(1).max(64)).max(40).optional(),
+  preferredSkills: z.array(z.string().trim().min(1).max(64)).max(40).optional(),
+  mandatoryQualifications: z.array(z.string().trim().min(1).max(160)).max(20).optional(),
+  minExperienceYears: z.number().min(0).max(60).optional(),
+  maxExperienceYears: z.number().min(0).max(60).optional(),
+  fresherEligibility: FresherEligibilitySchema.optional(),
+  fresherEvidenceNote: z.string().trim().min(1).max(300).optional(),
+  salaryInfo: z.string().trim().min(1).max(160).optional(),
+  postedAt: z.string().trim().min(1).max(60).optional(),
+  lifecycleStatus: JobLifecycleStatusSchema.optional(),
+  availabilityStatus: JobAvailabilityStatusSchema.optional(),
+  availabilityEvidence: z.string().trim().min(1).max(300).optional(),
+  notes: z.string().trim().min(1).max(2000).optional(),
+});
+
+const RadarPreferencesPayloadSchema = z.object({
+  useActiveProfileDraft: z.boolean(),
+  targetRoles: z.array(z.string().trim().min(1).max(100)).max(20),
+  skills: z.array(z.string().trim().min(1).max(64)).max(50),
+  preferredLocations: z.array(z.string().trim().min(1).max(100)).max(20),
+  mandatoryLocations: z.array(z.string().trim().min(1).max(100)).max(20),
+  experienceYears: z.number().min(0).max(60).optional(),
+  preferredEmploymentTypes: z.array(EmploymentTypeSchema).max(5),
+  remotePreference: RemotePreferenceSchema,
+  fresherEligible: z.boolean(),
 });
 
 export const RuntimeRequestSchema = z.discriminatedUnion('type', [
@@ -149,6 +232,56 @@ export const RuntimeRequestSchema = z.discriminatedUnion('type', [
     type: z.literal('PROFILE_ADD_OBSERVATION'),
     payload: VisibilityObservationPayloadSchema,
   }),
+  z.object({ type: z.literal('RADAR_GET_STATE') }),
+  z.object({
+    type: z.literal('RADAR_CREATE_SEARCH'),
+    payload: SavedSearchPayloadSchema,
+  }),
+  z.object({
+    type: z.literal('RADAR_UPDATE_SEARCH'),
+    payload: SavedSearchPayloadSchema.extend({ id: NonEmptyIdSchema }),
+  }),
+  z.object({
+    type: z.literal('RADAR_DUPLICATE_SEARCH'),
+    payload: z.object({ searchId: NonEmptyIdSchema }),
+  }),
+  z.object({
+    type: z.literal('RADAR_DELETE_SEARCH'),
+    payload: z.object({ searchId: NonEmptyIdSchema }),
+  }),
+  z.object({
+    type: z.literal('RADAR_CREATE_JOB'),
+    payload: z.object({
+      job: JobOpportunityPayloadSchema,
+      allowPossibleDuplicate: z.boolean().optional(),
+    }),
+  }),
+  z.object({
+    type: z.literal('RADAR_UPDATE_JOB'),
+    payload: UpdateJobOpportunityPayloadSchema,
+  }),
+  z.object({
+    type: z.literal('RADAR_DELETE_JOB'),
+    payload: z.object({ jobId: NonEmptyIdSchema }),
+  }),
+  z.object({
+    type: z.literal('RADAR_IMPORT_JOBS'),
+    payload: z.object({
+      items: z.array(JobOpportunityPayloadSchema).max(100),
+    }),
+  }),
+  z.object({
+    type: z.literal('RADAR_UPDATE_PREFERENCES'),
+    payload: RadarPreferencesPayloadSchema,
+  }),
+  z.object({
+    type: z.literal('RADAR_UPDATE_REVIEW'),
+    payload: z.object({
+      reviewId: NonEmptyIdSchema,
+      status: z.enum(['completed', 'dismissed']),
+      note: z.string().trim().min(1).max(500).optional(),
+    }),
+  }),
 ]);
 
 export type RuntimeRequest = z.infer<typeof RuntimeRequestSchema>;
@@ -191,7 +324,8 @@ export function isAuthorizedRuntimeSender(
     messageType &&
     (messageType.startsWith('STORAGE_') ||
       messageType.startsWith('SCHEDULER_') ||
-      messageType.startsWith('PROFILE_'))
+      messageType.startsWith('PROFILE_') ||
+      messageType.startsWith('RADAR_'))
   ) {
     if (!sender.url) {
       return false;
@@ -399,6 +533,59 @@ export async function handleRuntimeMessage(
       case 'PROFILE_ADD_OBSERVATION': {
         const res = await controller.addVisibilityObservation(request.payload, now);
         return { ok: true, data: res.profile };
+      }
+      case 'RADAR_GET_STATE': {
+        const radar = await controller.getRadarState(now);
+        return { ok: true, data: radar };
+      }
+      case 'RADAR_CREATE_SEARCH': {
+        const res = await controller.createSavedSearch(request.payload, now);
+        return { ok: true, data: res.radar };
+      }
+      case 'RADAR_UPDATE_SEARCH': {
+        const res = await controller.updateSavedSearch(request.payload, now);
+        return { ok: true, data: res.radar };
+      }
+      case 'RADAR_DUPLICATE_SEARCH': {
+        const res = await controller.duplicateSavedSearch(request.payload.searchId, now);
+        return { ok: true, data: res.radar };
+      }
+      case 'RADAR_DELETE_SEARCH': {
+        const radar = await controller.deleteSavedSearch(request.payload.searchId, now);
+        return { ok: true, data: radar };
+      }
+      case 'RADAR_CREATE_JOB': {
+        const res = await controller.createJobOpportunity(
+          request.payload.job,
+          { allowPossibleDuplicate: request.payload.allowPossibleDuplicate ?? false },
+          now,
+        );
+        return { ok: true, data: res.radar };
+      }
+      case 'RADAR_UPDATE_JOB': {
+        const res = await controller.updateJobOpportunity(request.payload, now);
+        return { ok: true, data: res.radar };
+      }
+      case 'RADAR_DELETE_JOB': {
+        const radar = await controller.deleteJobOpportunity(request.payload.jobId, now);
+        return { ok: true, data: radar };
+      }
+      case 'RADAR_IMPORT_JOBS': {
+        const res = await controller.importJobOpportunities(request.payload.items, now);
+        return { ok: true, data: res };
+      }
+      case 'RADAR_UPDATE_PREFERENCES': {
+        const radar = await controller.updateRadarPreferences(request.payload, now);
+        return { ok: true, data: radar };
+      }
+      case 'RADAR_UPDATE_REVIEW': {
+        const res = await controller.updateSearchReviewSession(
+          request.payload.reviewId,
+          request.payload.status,
+          request.payload.note,
+          now,
+        );
+        return { ok: true, data: res.radar };
       }
     }
   } catch (err) {

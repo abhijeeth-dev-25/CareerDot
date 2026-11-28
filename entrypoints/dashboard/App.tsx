@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import { ProfilesSection } from '@/src/features/profile/ProfilesSection';
 import { useProfileState } from '@/src/features/profile/useProfileState';
+import { RadarSection } from '@/src/features/radar/RadarSection';
+import { useRadarState } from '@/src/features/radar/useRadarState';
 import { ActivitySection } from '@/src/features/scheduler/ActivitySection';
 import { SchedulerSection } from '@/src/features/scheduler/SchedulerSection';
 import { TASK_KIND_LABELS, formatLocalDateTime } from '@/src/features/scheduler/recurrence';
@@ -71,6 +73,7 @@ export function DashboardApp() {
   const [privacyDialogOpen, setPrivacyDialogOpen] = useState(false);
   const schedulerState = useSchedulerState();
   const profileState = useProfileState();
+  const radarState = useRadarState();
   const upcomingReminders = getUpcomingReminders(schedulerState.tasks);
 
   const selectSection = useCallback((section: DashboardSection) => {
@@ -303,10 +306,17 @@ export function DashboardApp() {
 
       case 'radar':
         return (
-          <EmptyState
-            icon={<Radar className="h-4 w-4" aria-hidden="true" />}
-            title="No saved job searches yet"
-            description="Job Radar will help you organize saved searches, capture permitted listings, remove duplicates, and score role fit locally without external AI."
+          <RadarSection
+            loading={radarState.loading}
+            radar={radarState.radar}
+            profile={profileState.profile}
+            onChanged={radarState.refresh}
+            onOpenScheduler={() => {
+              selectSection('scheduler');
+            }}
+            onOpenProfiles={() => {
+              selectSection('profiles');
+            }}
           />
         );
 

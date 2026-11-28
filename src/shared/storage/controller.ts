@@ -1,3 +1,5 @@
+import { detectJobDuplicate } from '@/src/features/radar/duplicates';
+import { canonicalizeJobUrl, computeJobFingerprint } from '@/src/features/radar/normalization';
 import { compareProfileDraftWithSnapshot } from '@/src/features/profile/diff';
 import { ThemePreferenceSchema, type ThemePreference } from '@/src/shared/theme/theme';
 import { configureStorageAccessLevel, type StorageAdapter } from './adapter';
@@ -9,6 +11,7 @@ import {
   applyExecutionLogRetention,
   applyMaintenanceSessionRetention,
   applyProfileSnapshotRetention,
+  applySearchReviewRetention,
   getStorageUsageInfo,
   readValidatedMeta,
   readValidatedSettings,
@@ -18,6 +21,9 @@ import {
 import {
   CURRENT_SCHEMA_VERSION,
   ExecutionLogSchema,
+  JobAvailabilityStatusSchema,
+  JobLifecycleStatusSchema,
+  JobOpportunitySchema,
   MAX_COMPLETED_EXECUTION_KEYS,
   MAX_PROFILE_DRAFTS,
   MAX_VISIBILITY_OBSERVATIONS,
@@ -26,15 +32,26 @@ import {
   ProfileDraftSchema,
   ProfileFieldKeySchema,
   ProfileSnapshotSchema,
+  RadarCollectionSchema,
+  RadarPreferencesSchema,
+  SavedSearchSchema,
   ScheduledTaskSchema,
   SchedulerCollectionSchema,
+  SearchReviewSessionSchema,
+  TrackerCollectionSchema,
   UserSettingsSchema,
   VisibilityObservationSchema,
   createDefaultMeta,
   createDefaultWorkspaceData,
   type CareerDotBackupV1,
+  type EmploymentType,
   type ExecutionLog,
   type ExecutionStatus,
+  type FresherEligibility,
+  type JobAvailabilityStatus,
+  type JobLifecycleStatus,
+  type JobOpportunity,
+  type JobSource,
   type MaintenanceSession,
   type MaintenanceSessionStatus,
   type PreparedProfileDraft,
@@ -43,12 +60,18 @@ import {
   type ProfileFieldKey,
   type ProfileSnapshot,
   type ProfileSnapshotSource,
+  type RadarCollection,
+  type RadarPreferences,
+  type RemotePreference,
+  type SavedSearch,
   type ScheduledTask,
   type ScheduledTaskKind,
   type SchedulerCollection,
+  type SearchReviewSession,
   type TriggerSource,
   type UserSettings,
   type VisibilityObservation,
+  type WorkArrangement,
 } from './schemas';
 
 export interface ProfileDraftInput {
@@ -74,6 +97,80 @@ export interface VisibilityObservationInput {
   profileViews?: number | undefined;
   recruiterContacts?: number | undefined;
   note?: string | undefined;
+}
+
+export interface SavedSearchInput {
+  name: string;
+  query: string;
+  targetRoles?: string[] | undefined;
+  location?: string | undefined;
+  preferredLocations?: string[] | undefined;
+  remotePreference?: RemotePreference | undefined;
+  employmentTypes?: EmploymentType[] | undefined;
+  requiredSkills: string[];
+  preferredSkills: string[];
+  excludedKeywords: string[];
+  minExperienceYears?: number | undefined;
+  maxExperienceYears?: number | undefined;
+  fresherOnly?: boolean | undefined;
+  platforms?: JobSource[] | undefined;
+}
+
+export interface UpdateSavedSearchInput extends SavedSearchInput {
+  id: string;
+}
+
+export interface JobOpportunityInput {
+  title: string;
+  company: string;
+  url: string;
+  source?: JobSource | undefined;
+  sourceJobId?: string | undefined;
+  location?: string | undefined;
+  workArrangement?: WorkArrangement | undefined;
+  employmentType?: EmploymentType | undefined;
+  description?: string | undefined;
+  requiredSkills?: string[] | undefined;
+  preferredSkills?: string[] | undefined;
+  mandatoryQualifications?: string[] | undefined;
+  minExperienceYears?: number | undefined;
+  maxExperienceYears?: number | undefined;
+  fresherEligibility?: FresherEligibility | undefined;
+  fresherEvidenceNote?: string | undefined;
+  salaryInfo?: string | undefined;
+  postedAt?: string | undefined;
+  notes?: string | undefined;
+  savedSearchId?: string | undefined;
+}
+
+export interface UpdateJobOpportunityInput {
+  id: string;
+  title?: string | undefined;
+  company?: string | undefined;
+  location?: string | undefined;
+  workArrangement?: WorkArrangement | undefined;
+  employmentType?: EmploymentType | undefined;
+  description?: string | undefined;
+  requiredSkills?: string[] | undefined;
+  preferredSkills?: string[] | undefined;
+  mandatoryQualifications?: string[] | undefined;
+  minExperienceYears?: number | undefined;
+  maxExperienceYears?: number | undefined;
+  fresherEligibility?: FresherEligibility | undefined;
+  fresherEvidenceNote?: string | undefined;
+  salaryInfo?: string | undefined;
+  postedAt?: string | undefined;
+  lifecycleStatus?: JobLifecycleStatus | undefined;
+  availabilityStatus?: JobAvailabilityStatus | undefined;
+  availabilityEvidence?: string | undefined;
+  notes?: string | undefined;
+}
+
+export interface StartSearchReviewResult {
+  review: SearchReviewSession | null;
+  radar: RadarCollection;
+  created: boolean;
+  skippedReason?: 'stale_claim' | 'duplicate_execution' | 'consolidated_pending' | undefined;
 }
 
 export interface CreateScheduleInput {
@@ -317,11 +414,25 @@ export class StorageController {
         }),
       };
 
+      const safeRadar: RadarCollection = {
+        ...data.radar,
+        searchReviews: data.radar.searchReviews.map((r) =>
+          r.status === 'pending_review'
+            ? {
+                ...r,
+                status: 'dismissed' as const,
+                updatedAt: now.toISOString(),
+                completedAt: now.toISOString(),
+              }
+            : r,
+        ),
+      };
+
       await this.adapter.set({
         [STORAGE_KEYS.META]: nextMeta,
         [STORAGE_KEYS.SETTINGS]: safeSettings,
         [STORAGE_KEYS.PROFILE]: safeProfile,
-        [STORAGE_KEYS.RADAR]: data.radar,
+        [STORAGE_KEYS.RADAR]: safeRadar,
         [STORAGE_KEYS.SCHEDULER]: safeScheduler,
         [STORAGE_KEYS.TRACKER]: data.tracker,
       });
@@ -911,6 +1022,524 @@ export class StorageController {
       });
       await this.adapter.set({ [STORAGE_KEYS.PROFILE]: nextCollection });
       return { observation, profile: nextCollection };
+    });
+  }
+
+  async getRadarState(now: Date = new Date()): Promise<RadarCollection> {
+    return this.enqueueWrite(async () => {
+      await initializeOrMigrateStorage(this.adapter, { now });
+      const raw = await this.adapter.get(STORAGE_KEYS.RADAR);
+      return RadarCollectionSchema.parse(raw[STORAGE_KEYS.RADAR]);
+    });
+  }
+
+  async createSavedSearch(
+    input: SavedSearchInput,
+    now: Date = new Date(),
+  ): Promise<{ search: SavedSearch; radar: RadarCollection }> {
+    return this.enqueueWrite(async () => {
+      await initializeOrMigrateStorage(this.adapter, { now });
+      const raw = await this.adapter.get(STORAGE_KEYS.RADAR);
+      const collection = RadarCollectionSchema.parse(raw[STORAGE_KEYS.RADAR]);
+      if (collection.savedSearches.length >= 100) {
+        throw new CareerDotStorageError(
+          'VALIDATION_FAILED',
+          'Maximum of 100 saved searches reached. Delete an unused search first.',
+        );
+      }
+      const iso = now.toISOString();
+      const search = SavedSearchSchema.parse({
+        ...input,
+        id: crypto.randomUUID(),
+        createdAt: iso,
+        updatedAt: iso,
+      });
+      const nextCollection = RadarCollectionSchema.parse({
+        ...collection,
+        savedSearches: [...collection.savedSearches, search],
+      });
+      await this.adapter.set({ [STORAGE_KEYS.RADAR]: nextCollection });
+      return { search, radar: nextCollection };
+    });
+  }
+
+  async updateSavedSearch(
+    input: UpdateSavedSearchInput,
+    now: Date = new Date(),
+  ): Promise<{ search: SavedSearch; radar: RadarCollection }> {
+    return this.enqueueWrite(async () => {
+      await initializeOrMigrateStorage(this.adapter, { now });
+      const raw = await this.adapter.get(STORAGE_KEYS.RADAR);
+      const collection = RadarCollectionSchema.parse(raw[STORAGE_KEYS.RADAR]);
+      const existing = collection.savedSearches.find((s) => s.id === input.id);
+      if (!existing) {
+        throw new CareerDotStorageError('VALIDATION_FAILED', 'Saved search not found.');
+      }
+      const updated = SavedSearchSchema.parse({
+        ...existing,
+        ...input,
+        createdAt: existing.createdAt,
+        updatedAt: now.toISOString(),
+      });
+      const nextCollection = RadarCollectionSchema.parse({
+        ...collection,
+        savedSearches: collection.savedSearches.map((s) => (s.id === input.id ? updated : s)),
+      });
+      await this.adapter.set({ [STORAGE_KEYS.RADAR]: nextCollection });
+      return { search: updated, radar: nextCollection };
+    });
+  }
+
+  async duplicateSavedSearch(
+    searchId: string,
+    now: Date = new Date(),
+  ): Promise<{ search: SavedSearch; radar: RadarCollection }> {
+    return this.enqueueWrite(async () => {
+      await initializeOrMigrateStorage(this.adapter, { now });
+      const raw = await this.adapter.get(STORAGE_KEYS.RADAR);
+      const collection = RadarCollectionSchema.parse(raw[STORAGE_KEYS.RADAR]);
+      if (collection.savedSearches.length >= 100) {
+        throw new CareerDotStorageError(
+          'VALIDATION_FAILED',
+          'Maximum of 100 saved searches reached. Delete an unused search first.',
+        );
+      }
+      const source = collection.savedSearches.find((s) => s.id === searchId);
+      if (!source) {
+        throw new CareerDotStorageError('VALIDATION_FAILED', 'Saved search not found.');
+      }
+      const iso = now.toISOString();
+      const duplicate = SavedSearchSchema.parse({
+        ...source,
+        id: crypto.randomUUID(),
+        name: `${source.name} (Copy)`.slice(0, 120),
+        createdAt: iso,
+        updatedAt: iso,
+      });
+      const nextCollection = RadarCollectionSchema.parse({
+        ...collection,
+        savedSearches: [...collection.savedSearches, duplicate],
+      });
+      await this.adapter.set({ [STORAGE_KEYS.RADAR]: nextCollection });
+      return { search: duplicate, radar: nextCollection };
+    });
+  }
+
+  async deleteSavedSearch(searchId: string, now: Date = new Date()): Promise<RadarCollection> {
+    return this.enqueueWrite(async () => {
+      await initializeOrMigrateStorage(this.adapter, { now });
+      const raw = await this.adapter.get(STORAGE_KEYS.RADAR);
+      const collection = RadarCollectionSchema.parse(raw[STORAGE_KEYS.RADAR]);
+      const nextCollection = RadarCollectionSchema.parse({
+        ...collection,
+        savedSearches: collection.savedSearches.filter((s) => s.id !== searchId),
+      });
+      await this.adapter.set({ [STORAGE_KEYS.RADAR]: nextCollection });
+      return nextCollection;
+    });
+  }
+
+  async createJobOpportunity(
+    input: JobOpportunityInput,
+    options: { allowPossibleDuplicate?: boolean } = {},
+    now: Date = new Date(),
+  ): Promise<{ job: JobOpportunity; radar: RadarCollection }> {
+    return this.enqueueWrite(async () => {
+      await initializeOrMigrateStorage(this.adapter, { now });
+      const raw = await this.adapter.get(STORAGE_KEYS.RADAR);
+      const collection = RadarCollectionSchema.parse(raw[STORAGE_KEYS.RADAR]);
+      if (collection.jobs.length >= 500) {
+        throw new CareerDotStorageError(
+          'VALIDATION_FAILED',
+          'Maximum of 500 job opportunities reached. Archive or remove unreferenced old jobs first.',
+        );
+      }
+
+      let canonicalUrl: string;
+      let detectedSource: JobSource = input.source ?? 'manual';
+      let detectedSourceJobId = input.sourceJobId;
+      try {
+        const canon = canonicalizeJobUrl(input.url);
+        canonicalUrl = canon.canonicalUrl;
+        if (!input.source) {
+          detectedSource = canon.sourcePlatform;
+        }
+        if (!detectedSourceJobId && canon.sourceJobId) {
+          detectedSourceJobId = canon.sourceJobId;
+        }
+      } catch (err) {
+        throw new CareerDotStorageError(
+          'VALIDATION_FAILED',
+          err instanceof Error ? err.message : 'Invalid job URL.',
+        );
+      }
+
+      const dup = detectJobDuplicate(
+        {
+          title: input.title,
+          company: input.company,
+          location: input.location,
+          source: detectedSource,
+          sourceJobId: detectedSourceJobId,
+          canonicalUrl,
+          url: input.url,
+        },
+        collection.jobs,
+      );
+
+      if (dup.kind === 'exact_source_id' || dup.kind === 'exact_canonical_url') {
+        throw new CareerDotStorageError('VALIDATION_FAILED', dup.reason);
+      }
+      if (dup.kind === 'possible_duplicate' && !options.allowPossibleDuplicate) {
+        throw new CareerDotStorageError('VALIDATION_FAILED', dup.reason);
+      }
+
+      const job = JobOpportunitySchema.parse({
+        ...input,
+        id: crypto.randomUUID(),
+        source: detectedSource,
+        ...(detectedSourceJobId ? { sourceJobId: detectedSourceJobId } : {}),
+        canonicalUrl,
+        fingerprint: computeJobFingerprint(input.company, input.title, input.location),
+        workArrangement: input.workArrangement ?? 'unknown',
+        employmentType: input.employmentType ?? 'unknown',
+        requiredSkills: input.requiredSkills ?? [],
+        preferredSkills: input.preferredSkills ?? [],
+        mandatoryQualifications: input.mandatoryQualifications ?? [],
+        fresherEligibility: input.fresherEligibility ?? 'unknown',
+        availabilityStatus: 'unknown',
+        lifecycleStatus: 'new',
+        capturedAt: now.toISOString(),
+      });
+
+      const nextCollection = RadarCollectionSchema.parse({
+        ...collection,
+        jobs: [...collection.jobs, job],
+      });
+      await this.adapter.set({ [STORAGE_KEYS.RADAR]: nextCollection });
+      return { job, radar: nextCollection };
+    });
+  }
+
+  async updateJobOpportunity(
+    input: UpdateJobOpportunityInput,
+    now: Date = new Date(),
+  ): Promise<{ job: JobOpportunity; radar: RadarCollection }> {
+    return this.enqueueWrite(async () => {
+      await initializeOrMigrateStorage(this.adapter, { now });
+      const raw = await this.adapter.get(STORAGE_KEYS.RADAR);
+      const collection = RadarCollectionSchema.parse(raw[STORAGE_KEYS.RADAR]);
+      const existing = collection.jobs.find((j) => j.id === input.id);
+      if (!existing) {
+        throw new CareerDotStorageError('VALIDATION_FAILED', 'Job opportunity not found.');
+      }
+
+      if (input.lifecycleStatus) {
+        JobLifecycleStatusSchema.parse(input.lifecycleStatus);
+      }
+      if (input.availabilityStatus) {
+        JobAvailabilityStatusSchema.parse(input.availabilityStatus);
+      }
+
+      const nextTitle = input.title ?? existing.title;
+      const nextCompany = input.company ?? existing.company;
+      const nextLocation = input.location !== undefined ? input.location : existing.location;
+
+      const updated = JobOpportunitySchema.parse({
+        ...existing,
+        ...input,
+        title: nextTitle,
+        company: nextCompany,
+        ...(nextLocation ? { location: nextLocation } : {}),
+        fingerprint: computeJobFingerprint(nextCompany, nextTitle, nextLocation),
+        ...(input.availabilityStatus && input.availabilityStatus !== 'unknown'
+          ? { lastVerifiedAt: now.toISOString() }
+          : {}),
+      });
+
+      const nextCollection = RadarCollectionSchema.parse({
+        ...collection,
+        jobs: collection.jobs.map((j) => (j.id === input.id ? updated : j)),
+      });
+      await this.adapter.set({ [STORAGE_KEYS.RADAR]: nextCollection });
+      return { job: updated, radar: nextCollection };
+    });
+  }
+
+  async deleteJobOpportunity(jobId: string, now: Date = new Date()): Promise<RadarCollection> {
+    return this.enqueueWrite(async () => {
+      await initializeOrMigrateStorage(this.adapter, { now });
+      const raw = await this.adapter.get([STORAGE_KEYS.RADAR, STORAGE_KEYS.TRACKER]);
+      const collection = RadarCollectionSchema.parse(raw[STORAGE_KEYS.RADAR]);
+      const tracker = TrackerCollectionSchema.parse(raw[STORAGE_KEYS.TRACKER]);
+      if (tracker.applications.some((app) => app.jobId === jobId)) {
+        throw new CareerDotStorageError(
+          'VALIDATION_FAILED',
+          'Cannot delete a job opportunity referenced by an application record. Archive it instead.',
+        );
+      }
+      const nextCollection = RadarCollectionSchema.parse({
+        ...collection,
+        jobs: collection.jobs.filter((j) => j.id !== jobId),
+      });
+      await this.adapter.set({ [STORAGE_KEYS.RADAR]: nextCollection });
+      return nextCollection;
+    });
+  }
+
+  async importJobOpportunities(
+    items: readonly JobOpportunityInput[],
+    now: Date = new Date(),
+  ): Promise<{ addedCount: number; skippedDuplicates: number; radar: RadarCollection }> {
+    return this.enqueueWrite(async () => {
+      await initializeOrMigrateStorage(this.adapter, { now });
+      const raw = await this.adapter.get(STORAGE_KEYS.RADAR);
+      const collection = RadarCollectionSchema.parse(raw[STORAGE_KEYS.RADAR]);
+      const nextJobs = [...collection.jobs];
+      let addedCount = 0;
+      let skippedDuplicates = 0;
+      const iso = now.toISOString();
+
+      for (let idx = 0; idx < items.length; idx += 1) {
+        const item = items[idx];
+        if (!item) continue;
+        if (nextJobs.length >= 500) {
+          throw new CareerDotStorageError(
+            'VALIDATION_FAILED',
+            'Import would exceed the 500 job opportunity limit.',
+          );
+        }
+        let canon: ReturnType<typeof canonicalizeJobUrl>;
+        try {
+          canon = canonicalizeJobUrl(item.url);
+        } catch (err) {
+          throw new CareerDotStorageError(
+            'VALIDATION_FAILED',
+            `Import item #${String(idx + 1)} has an invalid URL: ${err instanceof Error ? err.message : 'Invalid URL.'}`,
+          );
+        }
+        const source = item.source ?? canon.sourcePlatform;
+        const sourceJobId = item.sourceJobId ?? canon.sourceJobId;
+        const dup = detectJobDuplicate(
+          {
+            title: item.title,
+            company: item.company,
+            location: item.location,
+            source,
+            sourceJobId,
+            canonicalUrl: canon.canonicalUrl,
+            url: item.url,
+          },
+          nextJobs,
+        );
+        if (dup.kind !== 'none') {
+          skippedDuplicates += 1;
+          continue;
+        }
+        const parsedJob = JobOpportunitySchema.safeParse({
+          ...item,
+          id: crypto.randomUUID(),
+          source,
+          ...(sourceJobId ? { sourceJobId } : {}),
+          canonicalUrl: canon.canonicalUrl,
+          fingerprint: computeJobFingerprint(item.company, item.title, item.location),
+          workArrangement: item.workArrangement ?? 'unknown',
+          employmentType: item.employmentType ?? 'unknown',
+          requiredSkills: item.requiredSkills ?? [],
+          preferredSkills: item.preferredSkills ?? [],
+          mandatoryQualifications: item.mandatoryQualifications ?? [],
+          fresherEligibility: item.fresherEligibility ?? 'unknown',
+          availabilityStatus: 'unknown',
+          lifecycleStatus: 'new',
+          capturedAt: iso,
+        });
+        if (!parsedJob.success) {
+          const issue = parsedJob.error.issues[0];
+          throw new CareerDotStorageError(
+            'VALIDATION_FAILED',
+            `Import item #${String(idx + 1)} failed validation (${issue?.message ?? 'invalid record'}). Existing jobs were not modified.`,
+          );
+        }
+        nextJobs.push(parsedJob.data);
+        addedCount += 1;
+      }
+
+      const nextCollection = RadarCollectionSchema.parse({
+        ...collection,
+        jobs: nextJobs,
+      });
+      await this.adapter.set({ [STORAGE_KEYS.RADAR]: nextCollection });
+      return { addedCount, skippedDuplicates, radar: nextCollection };
+    });
+  }
+
+  async updateRadarPreferences(
+    preferences: Omit<RadarPreferences, 'updatedAt'>,
+    now: Date = new Date(),
+  ): Promise<RadarCollection> {
+    return this.enqueueWrite(async () => {
+      await initializeOrMigrateStorage(this.adapter, { now });
+      const raw = await this.adapter.get(STORAGE_KEYS.RADAR);
+      const collection = RadarCollectionSchema.parse(raw[STORAGE_KEYS.RADAR]);
+      const validatedPrefs = RadarPreferencesSchema.parse({
+        ...preferences,
+        updatedAt: now.toISOString(),
+      });
+      const nextCollection = RadarCollectionSchema.parse({
+        ...collection,
+        preferences: validatedPrefs,
+      });
+      await this.adapter.set({ [STORAGE_KEYS.RADAR]: nextCollection });
+      return nextCollection;
+    });
+  }
+
+  async startSearchReviewSession(
+    triggerSource: TriggerSource = 'scheduled',
+    executionKey?: string,
+    now: Date = new Date(),
+    executionClaim?: MaintenanceExecutionClaim,
+  ): Promise<StartSearchReviewResult> {
+    return this.enqueueWrite(async () => {
+      await initializeOrMigrateStorage(this.adapter, { now });
+      const raw = await this.adapter.get([
+        STORAGE_KEYS.META,
+        STORAGE_KEYS.RADAR,
+        STORAGE_KEYS.SCHEDULER,
+      ]);
+      const collection = RadarCollectionSchema.parse(raw[STORAGE_KEYS.RADAR]);
+
+      if (executionClaim) {
+        const meta = await readValidatedMeta(this.adapter).catch(() => null);
+        if (!meta || (meta.workspaceEpoch ?? '') !== executionClaim.workspaceEpoch) {
+          return {
+            review: null,
+            radar: collection,
+            created: false,
+            skippedReason: 'stale_claim',
+          };
+        }
+        const schedulerParsed = SchedulerCollectionSchema.safeParse(raw[STORAGE_KEYS.SCHEDULER]);
+        if (!schedulerParsed.success) {
+          return {
+            review: null,
+            radar: collection,
+            created: false,
+            skippedReason: 'stale_claim',
+          };
+        }
+        const task = schedulerParsed.data.tasks.find((t) => t.id === executionClaim.taskId);
+        if (
+          !task ||
+          (triggerSource !== 'manual' &&
+            (!task.enabled || (task.scheduleRevision ?? 1) !== executionClaim.scheduleRevision))
+        ) {
+          return {
+            review: null,
+            radar: collection,
+            created: false,
+            skippedReason: 'stale_claim',
+          };
+        }
+      }
+
+      if (executionKey) {
+        const dupKey = collection.searchReviews.find((r) => r.executionKey === executionKey);
+        if (dupKey) {
+          return {
+            review: dupKey,
+            radar: collection,
+            created: false,
+            skippedReason: 'duplicate_execution',
+          };
+        }
+      }
+
+      const iso = now.toISOString();
+      const savedSearchIds = collection.savedSearches.map((s) => s.id);
+      const pendingIdx = collection.searchReviews.findIndex((r) => r.status === 'pending_review');
+      if (pendingIdx !== -1) {
+        const existingPending = collection.searchReviews[pendingIdx];
+        if (existingPending) {
+          const refreshed = SearchReviewSessionSchema.parse({
+            ...existingPending,
+            savedSearchIds,
+            updatedAt: iso,
+          });
+          const nextCollection = RadarCollectionSchema.parse({
+            ...collection,
+            searchReviews: collection.searchReviews.map((r, idx) =>
+              idx === pendingIdx ? refreshed : r,
+            ),
+          });
+          await this.adapter.set({ [STORAGE_KEYS.RADAR]: nextCollection });
+          return {
+            review: refreshed,
+            radar: nextCollection,
+            created: false,
+            skippedReason: 'consolidated_pending',
+          };
+        }
+      }
+
+      const review = SearchReviewSessionSchema.parse({
+        id: crypto.randomUUID(),
+        ...(executionKey ? { executionKey } : {}),
+        triggerSource,
+        savedSearchIds,
+        status: 'pending_review',
+        note:
+          savedSearchIds.length > 0
+            ? `Search reminder recorded for ${String(savedSearchIds.length)} saved search(es). No automatic scraping performed.`
+            : 'Search reminder recorded. Create a saved search in Job Radar to track searches.',
+        createdAt: iso,
+        updatedAt: iso,
+      });
+
+      const nextReviews = applySearchReviewRetention([...collection.searchReviews, review]);
+      const nextCollection = RadarCollectionSchema.parse({
+        ...collection,
+        searchReviews: nextReviews,
+      });
+      await this.adapter.set({ [STORAGE_KEYS.RADAR]: nextCollection });
+      return { review, radar: nextCollection, created: true };
+    });
+  }
+
+  async updateSearchReviewSession(
+    reviewId: string,
+    status: 'completed' | 'dismissed',
+    note?: string,
+    now: Date = new Date(),
+  ): Promise<{ review: SearchReviewSession; radar: RadarCollection }> {
+    return this.enqueueWrite(async () => {
+      await initializeOrMigrateStorage(this.adapter, { now });
+      const raw = await this.adapter.get(STORAGE_KEYS.RADAR);
+      const collection = RadarCollectionSchema.parse(raw[STORAGE_KEYS.RADAR]);
+      const existing = collection.searchReviews.find((r) => r.id === reviewId);
+      if (!existing) {
+        throw new CareerDotStorageError('VALIDATION_FAILED', 'Search review session not found.');
+      }
+      if (existing.status !== 'pending_review') {
+        throw new CareerDotStorageError(
+          'VALIDATION_FAILED',
+          `Search review session is already "${existing.status}".`,
+        );
+      }
+      const iso = now.toISOString();
+      const updated = SearchReviewSessionSchema.parse({
+        ...existing,
+        status,
+        ...(note?.trim() ? { note: note.trim() } : {}),
+        updatedAt: iso,
+        completedAt: iso,
+      });
+      const nextCollection = RadarCollectionSchema.parse({
+        ...collection,
+        searchReviews: collection.searchReviews.map((r) => (r.id === reviewId ? updated : r)),
+      });
+      await this.adapter.set({ [STORAGE_KEYS.RADAR]: nextCollection });
+      return { review: updated, radar: nextCollection };
     });
   }
 

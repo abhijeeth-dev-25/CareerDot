@@ -98,6 +98,20 @@ export async function executeTaskOccurrence(
       if (sessionResult.skippedReason === 'stale_claim') {
         return { executed: false, reason: 'stale_claim' };
       }
+    } else if (claim.task.kind === 'job_search') {
+      const reviewResult = await controller.startSearchReviewSession(
+        triggerSource,
+        executionKey,
+        now,
+        {
+          taskId: claim.task.id,
+          workspaceEpoch: claim.workspaceEpoch,
+          scheduleRevision: claim.scheduleRevision,
+        },
+      );
+      if (reviewResult.skippedReason === 'stale_claim') {
+        return { executed: false, reason: 'stale_claim' };
+      }
     }
 
     const handler = TASK_HANDLERS[claim.task.kind];

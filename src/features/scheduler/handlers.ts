@@ -24,8 +24,9 @@ export const TASK_HANDLERS: Record<ScheduledTaskKind, TaskHandler> = {
 
   job_search: (task) =>
     Promise.resolve({
-      title: `Job Search Reminder: ${task.name}`,
-      message: 'Review your saved searches and check for new opportunities in Job Radar.',
+      title: `Search Reminder: ${task.name}`,
+      message:
+        'Search reminder recorded. Open Job Radar to review your saved searches and add opportunities manually.',
       targetSection: 'radar',
     }),
 

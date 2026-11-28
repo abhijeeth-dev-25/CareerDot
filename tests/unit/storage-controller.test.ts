@@ -328,6 +328,14 @@ describe('StorageController & Migrations', () => {
       url: 'javascript:alert(1)',
       fingerprint: 'fp',
       source: 'manual',
+      workArrangement: 'unknown',
+      employmentType: 'unknown',
+      requiredSkills: [],
+      preferredSkills: [],
+      mandatoryQualifications: [],
+      fresherEligibility: 'unknown',
+      availabilityStatus: 'unknown',
+      lifecycleStatus: 'new',
       capturedAt: NOW.toISOString(),
     });
     await expect(controller.importBackup(JSON.stringify(malicious), NOW)).rejects.toMatchObject({

@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Phase 06 — Job Radar & Deterministic Job Matching Engine
+
+- Bumped storage schema to `schemaVersion: 4` with safe `v3 -> v4` migration (`src/shared/storage/migrations.ts`) and hardened `SafeHttpUrlSchema` against embedded URL credentials.
+- Built pure Job Radar domain modules (`src/features/radar/`): skill/URL normalization & conservative pasted-JD extraction (`normalization.ts`), hard constraint `evaluateJobEligibility()` (`eligibility.ts`), deterministic weighted `evaluateJobMatch()` with eligibility-first ranking (`matching.ts`), canonical URL/source-ID/fingerprint duplicate detection (`duplicates.ts`), and verified search URL builders (`searchUrls.ts`).
+- Extended `StorageController` (`src/shared/storage/controller.ts`) and runtime messaging (`src/shared/messaging/runtime.ts`, `radarClient.ts`) with saved search & job opportunity CRUD, batch JSON import, application-reference deletion protection, `RadarPreferences`, and `job_search` `SearchReviewSession` consolidation with stale-claim guards.
+- Built compact `RadarSection` UI (`src/features/radar/RadarSection.tsx`, `useRadarState.ts`) with opportunity filtering/sorting, 5-category match breakdown, skill-gap display, duplicate warnings, lifecycle/availability tracking, saved search platform links, and active profile draft synchronization.
+- Added comprehensive Phase 06 unit, integration, storage, scheduler, and UI tests (`tests/unit/radar-engine.test.ts`, `tests/unit/radar-ui.test.tsx`), reaching 111/111 passing tests across 23 files.
+
 ### Phase 05 — Naukri Profile Manager
 
 - Bumped storage schema to `schemaVersion: 3` with safe `v2 -> v3` migration (`src/shared/storage/migrations.ts`) and multi-version backup upgrade support (`v1`/`v2` -> `v3`).

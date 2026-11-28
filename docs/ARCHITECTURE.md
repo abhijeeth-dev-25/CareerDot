@@ -80,7 +80,7 @@ All state is stored in `chrome.storage.local` under a versioned root key or name
 | `SchemaMeta`    | `careerd_meta`      | `schemaVersion`, `installedAt`, `lastMigratedAt`                                                                                                                                     |
 | `AppSettings`   | `careerd_settings`  | Theme (`light`/`dark`/`system`), grace window, notification prefs, verified platform flags                                                                                           |
 | `ProfileData`   | `careerd_profile`   | Multiple named `ProfileDraft[]` (`max 20`), `activeDraftId`, `ProfileSnapshot[]` (`max 50`), `MaintenanceSession[]`, manual `VisibilityObservation[]`, `lastConfirmedRemoteUpdateAt` |
-| `RadarData`     | `careerd_radar`     | `SavedSearch[]`, `JobOpportunity[]` (with `MatchExplanation` & `fingerprint`)                                                                                                        |
+| `RadarData`     | `careerd_radar`     | `SavedSearch[]` (`max 100`), `JobOpportunity[]` (`max 500` with canonical URL & fingerprint), `SearchReviewSession[]` (`max 100`), optional `RadarPreferences`                       |
 | `SchedulerData` | `careerd_scheduler` | `ScheduleRule[]`, `ExecutionLog[]` (bounded, e.g. last 200 entries)                                                                                                                  |
 | `TrackerData`   | `careerd_tracker`   | `ApplicationRecord[]` (status, followUpDate, notes, statusHistory)                                                                                                                   |
 

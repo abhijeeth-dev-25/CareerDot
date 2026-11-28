@@ -119,6 +119,63 @@ export const SCHEMA_MIGRATIONS: Record<number, MigrationStep> = {
       },
     };
   },
+  3: (state) => {
+    const rawRadar = (state[STORAGE_KEYS.RADAR] as Record<string, unknown> | undefined) ?? {};
+    const rawSearches = Array.isArray(rawRadar['savedSearches']) ? rawRadar['savedSearches'] : [];
+    const rawJobs = Array.isArray(rawRadar['jobs']) ? rawRadar['jobs'] : [];
+
+    const savedSearches = rawSearches.map((s) => {
+      const item = s as Record<string, unknown>;
+      return {
+        ...item,
+        targetRoles: Array.isArray(item['targetRoles']) ? item['targetRoles'] : [],
+        preferredLocations: Array.isArray(item['preferredLocations'])
+          ? item['preferredLocations']
+          : typeof item['location'] === 'string' && item['location'].trim()
+            ? [item['location'].trim()]
+            : [],
+        remotePreference:
+          typeof item['remotePreference'] === 'string' ? item['remotePreference'] : 'any',
+        employmentTypes: Array.isArray(item['employmentTypes']) ? item['employmentTypes'] : [],
+        fresherOnly: typeof item['fresherOnly'] === 'boolean' ? item['fresherOnly'] : false,
+        platforms: Array.isArray(item['platforms'])
+          ? item['platforms']
+          : ['naukri', 'linkedin', 'wellfound'],
+      };
+    });
+
+    const jobs = rawJobs.map((j) => {
+      const item = j as Record<string, unknown>;
+      return {
+        ...item,
+        workArrangement:
+          typeof item['workArrangement'] === 'string' ? item['workArrangement'] : 'unknown',
+        employmentType:
+          typeof item['employmentType'] === 'string' ? item['employmentType'] : 'unknown',
+        requiredSkills: Array.isArray(item['requiredSkills']) ? item['requiredSkills'] : [],
+        preferredSkills: Array.isArray(item['preferredSkills']) ? item['preferredSkills'] : [],
+        mandatoryQualifications: Array.isArray(item['mandatoryQualifications'])
+          ? item['mandatoryQualifications']
+          : [],
+        fresherEligibility:
+          typeof item['fresherEligibility'] === 'string' ? item['fresherEligibility'] : 'unknown',
+        availabilityStatus:
+          typeof item['availabilityStatus'] === 'string' ? item['availabilityStatus'] : 'unknown',
+        lifecycleStatus:
+          typeof item['lifecycleStatus'] === 'string' ? item['lifecycleStatus'] : 'new',
+      };
+    });
+
+    return {
+      ...state,
+      [STORAGE_KEYS.RADAR]: {
+        ...rawRadar,
+        savedSearches,
+        jobs,
+        searchReviews: Array.isArray(rawRadar['searchReviews']) ? rawRadar['searchReviews'] : [],
+      },
+    };
+  },
 };
 
 export interface InitializeStorageOptions {

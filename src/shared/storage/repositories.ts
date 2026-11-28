@@ -5,6 +5,7 @@ import {
   MAX_EXECUTION_LOGS,
   MAX_MAINTENANCE_SESSIONS,
   MAX_PROFILE_SNAPSHOTS,
+  MAX_SEARCH_REVIEWS,
   ProfileCollectionSchema,
   RadarCollectionSchema,
   STORAGE_QUOTA_BYTES,
@@ -16,6 +17,7 @@ import {
   type MaintenanceSession,
   type ProfileSnapshot,
   type SchemaMeta,
+  type SearchReviewSession,
   type UserSettings,
   type WorkspaceData,
 } from './schemas';
@@ -78,6 +80,31 @@ export function applyMaintenanceSessionRetention(
     kept.push(session);
   }
 
+  if (kept.length <= maxEntries) {
+    return kept;
+  }
+  return kept.slice(kept.length - maxEntries);
+}
+
+/**
+ * Retains at most `maxEntries` search review sessions while preserving pending_review sessions.
+ */
+export function applySearchReviewRetention(
+  reviews: readonly SearchReviewSession[],
+  maxEntries: number = MAX_SEARCH_REVIEWS,
+): SearchReviewSession[] {
+  if (reviews.length <= maxEntries) {
+    return [...reviews];
+  }
+  let excess = reviews.length - maxEntries;
+  const kept: SearchReviewSession[] = [];
+  for (const review of reviews) {
+    if (excess > 0 && review.status !== 'pending_review') {
+      excess -= 1;
+      continue;
+    }
+    kept.push(review);
+  }
   if (kept.length <= maxEntries) {
     return kept;
   }

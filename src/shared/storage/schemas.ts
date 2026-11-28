@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ThemePreferenceSchema } from '@/src/shared/theme/theme';
 
-export const CURRENT_SCHEMA_VERSION = 3 as const;
+export const CURRENT_SCHEMA_VERSION = 4 as const;
 export const BACKUP_FORMAT_ID = 'careerdot-backup' as const;
 
 /** Chrome 114+ chrome.storage.local quota (10 MB). */
@@ -36,12 +36,18 @@ export const SafeHttpUrlSchema = z
     (value) => {
       try {
         const parsed = new URL(value);
-        return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          return false;
+        }
+        if (parsed.username !== '' || parsed.password !== '') {
+          return false;
+        }
+        return true;
       } catch {
         return false;
       }
     },
-    { error: 'URL must use http: or https: protocol.' },
+    { error: 'URL must use http: or https: protocol without embedded credentials.' },
   );
 
 const NonEmptyLabelSchema = z.string().trim().min(1).max(100);
@@ -287,17 +293,78 @@ export const SchedulerCollectionSchema = z
   });
 export type SchedulerCollection = z.infer<typeof SchedulerCollectionSchema>;
 
+export const JobSourceSchema = z.enum([
+  'naukri',
+  'linkedin',
+  'wellfound',
+  'indeed',
+  'company_career',
+  'manual',
+  'web',
+]);
+export type JobSource = z.infer<typeof JobSourceSchema>;
+
+export const WorkArrangementSchema = z.enum(['onsite', 'hybrid', 'remote', 'unknown']);
+export type WorkArrangement = z.infer<typeof WorkArrangementSchema>;
+
+export const EmploymentTypeSchema = z.enum([
+  'full_time',
+  'internship',
+  'contract',
+  'part_time',
+  'unknown',
+]);
+export type EmploymentType = z.infer<typeof EmploymentTypeSchema>;
+
+export const FresherEligibilitySchema = z.enum([
+  'explicit_fresher',
+  'explicit_internship',
+  'experienced_only',
+  'unknown',
+]);
+export type FresherEligibility = z.infer<typeof FresherEligibilitySchema>;
+
+export const JobLifecycleStatusSchema = z.enum([
+  'new',
+  'shortlisted',
+  'not_interested',
+  'archived',
+]);
+export type JobLifecycleStatus = z.infer<typeof JobLifecycleStatusSchema>;
+
+export const JobAvailabilityStatusSchema = z.enum([
+  'unknown',
+  'user_confirmed_active',
+  'user_confirmed_closed',
+  'verified_authorized',
+]);
+export type JobAvailabilityStatus = z.infer<typeof JobAvailabilityStatusSchema>;
+
+export const RemotePreferenceSchema = z.enum([
+  'any',
+  'remote_only',
+  'hybrid_or_remote',
+  'onsite_only',
+]);
+export type RemotePreference = z.infer<typeof RemotePreferenceSchema>;
+
 export const SavedSearchSchema = z
   .object({
     id: NonEmptyIdSchema,
     name: z.string().trim().min(1).max(120),
     query: z.string().trim().min(1).max(300),
+    targetRoles: z.array(NonEmptyLabelSchema).max(20).default([]),
     location: z.string().trim().min(1).max(120).optional(),
+    preferredLocations: z.array(NonEmptyLabelSchema).max(20).default([]),
+    remotePreference: RemotePreferenceSchema.default('any'),
+    employmentTypes: z.array(EmploymentTypeSchema).max(5).default([]),
     requiredSkills: z.array(SkillItemSchema).max(30),
     preferredSkills: z.array(SkillItemSchema).max(30),
     excludedKeywords: z.array(SkillItemSchema).max(30),
     minExperienceYears: z.number().min(0).max(60).optional(),
     maxExperienceYears: z.number().min(0).max(60).optional(),
+    fresherOnly: z.boolean().default(false),
+    platforms: z.array(JobSourceSchema).max(7).default(['naukri', 'linkedin', 'wellfound']),
     createdAt: IsoTimestampSchema,
     updatedAt: IsoTimestampSchema,
   })
@@ -310,34 +377,92 @@ export const SavedSearchSchema = z
   );
 export type SavedSearch = z.infer<typeof SavedSearchSchema>;
 
-export const JobSourceSchema = z.enum(['manual', 'naukri', 'web']);
-export type JobSource = z.infer<typeof JobSourceSchema>;
-
-export const JobOpportunitySchema = z.object({
-  id: NonEmptyIdSchema,
-  title: z.string().trim().min(1).max(200),
-  company: z.string().trim().min(1).max(160),
-  location: z.string().trim().min(1).max(160).optional(),
-  url: SafeHttpUrlSchema,
-  fingerprint: z.string().trim().min(1).max(128),
-  source: JobSourceSchema,
-  matchScore: z.number().min(0).max(100).optional(),
-  matchExplanation: z.string().trim().min(1).max(1000).optional(),
-  savedSearchId: NonEmptyIdSchema.optional(),
-  capturedAt: IsoTimestampSchema,
-});
+export const JobOpportunitySchema = z
+  .object({
+    id: NonEmptyIdSchema,
+    title: z.string().trim().min(1).max(200),
+    company: z.string().trim().min(1).max(160),
+    location: z.string().trim().min(1).max(160).optional(),
+    workArrangement: WorkArrangementSchema.default('unknown'),
+    employmentType: EmploymentTypeSchema.default('unknown'),
+    url: SafeHttpUrlSchema,
+    canonicalUrl: SafeHttpUrlSchema.optional(),
+    sourceJobId: z.string().trim().min(1).max(160).optional(),
+    fingerprint: z.string().trim().min(1).max(128),
+    source: JobSourceSchema,
+    description: z.string().trim().min(1).max(15000).optional(),
+    requiredSkills: z.array(SkillItemSchema).max(40).default([]),
+    preferredSkills: z.array(SkillItemSchema).max(40).default([]),
+    mandatoryQualifications: z.array(z.string().trim().min(1).max(160)).max(20).default([]),
+    minExperienceYears: z.number().min(0).max(60).optional(),
+    maxExperienceYears: z.number().min(0).max(60).optional(),
+    fresherEligibility: FresherEligibilitySchema.default('unknown'),
+    fresherEvidenceNote: z.string().trim().min(1).max(300).optional(),
+    salaryInfo: z.string().trim().min(1).max(160).optional(),
+    postedAt: z.string().trim().min(1).max(60).optional(),
+    lastVerifiedAt: IsoTimestampSchema.optional(),
+    availabilityStatus: JobAvailabilityStatusSchema.default('unknown'),
+    availabilityEvidence: z.string().trim().min(1).max(300).optional(),
+    lifecycleStatus: JobLifecycleStatusSchema.default('new'),
+    notes: z.string().trim().min(1).max(2000).optional(),
+    matchScore: z.number().min(0).max(100).optional(),
+    matchExplanation: z.string().trim().min(1).max(1000).optional(),
+    savedSearchId: NonEmptyIdSchema.optional(),
+    capturedAt: IsoTimestampSchema,
+  })
+  .refine(
+    (val) =>
+      val.minExperienceYears === undefined ||
+      val.maxExperienceYears === undefined ||
+      val.minExperienceYears <= val.maxExperienceYears,
+    { error: 'minExperienceYears cannot exceed maxExperienceYears.' },
+  );
 export type JobOpportunity = z.infer<typeof JobOpportunitySchema>;
+
+export const MAX_SEARCH_REVIEWS = 100;
+
+export const SearchReviewSessionSchema = z.object({
+  id: NonEmptyIdSchema,
+  executionKey: z.string().trim().min(1).max(180).optional(),
+  triggerSource: TriggerSourceSchema,
+  savedSearchIds: z.array(NonEmptyIdSchema).max(100),
+  status: z.enum(['pending_review', 'completed', 'dismissed']),
+  note: OptionalNoteSchema,
+  createdAt: IsoTimestampSchema,
+  updatedAt: IsoTimestampSchema,
+  completedAt: IsoTimestampSchema.optional(),
+});
+export type SearchReviewSession = z.infer<typeof SearchReviewSessionSchema>;
+
+export const RadarPreferencesSchema = z.object({
+  useActiveProfileDraft: z.boolean().default(true),
+  targetRoles: z.array(NonEmptyLabelSchema).max(20).default([]),
+  skills: z.array(SkillItemSchema).max(50).default([]),
+  preferredLocations: z.array(NonEmptyLabelSchema).max(20).default([]),
+  mandatoryLocations: z.array(NonEmptyLabelSchema).max(20).default([]),
+  experienceYears: z.number().min(0).max(60).optional(),
+  preferredEmploymentTypes: z.array(EmploymentTypeSchema).max(5).default([]),
+  remotePreference: RemotePreferenceSchema.default('any'),
+  fresherEligible: z.boolean().default(true),
+  updatedAt: IsoTimestampSchema.optional(),
+});
+export type RadarPreferences = z.infer<typeof RadarPreferencesSchema>;
 
 export const RadarCollectionSchema = z
   .object({
     savedSearches: z.array(SavedSearchSchema).max(100),
     jobs: z.array(JobOpportunitySchema).max(500),
+    searchReviews: z.array(SearchReviewSessionSchema).max(MAX_SEARCH_REVIEWS).default([]),
+    preferences: RadarPreferencesSchema.optional(),
   })
   .refine((val) => hasUniqueIds(val.savedSearches), {
     error: 'Saved searches must have unique identifiers.',
   })
   .refine((val) => hasUniqueIds(val.jobs), {
     error: 'Job opportunities must have unique identifiers.',
+  })
+  .refine((val) => hasUniqueIds(val.searchReviews), {
+    error: 'Search review sessions must have unique identifiers.',
   });
 export type RadarCollection = z.infer<typeof RadarCollectionSchema>;
 
@@ -439,6 +564,7 @@ export function createDefaultWorkspaceData(
     radar: {
       savedSearches: [],
       jobs: [],
+      searchReviews: [],
     },
     scheduler: {
       tasks: [],

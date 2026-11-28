@@ -96,3 +96,12 @@
   - **Unverified Authorization**: Unattended or programmatic profile updates via third-party browser extensions (even within an authenticated user session) or undocumented/private Naukri endpoints without explicit written authorization or an official partner/OAuth API from Info Edge (India) Ltd.
 - **Decision**: Implement a user-assisted local Profile Manager (`schemaVersion: 3`) with multiple named drafts, frozen session `preparedDraft` snapshots, field-level diffing, copy-to-clipboard actions, strict allowlisted HTTPS navigation (`https://www.naukri.com/mnjuser/profile` rejecting credentials, unexpected ports, and redirect parameters), explicit user confirmation of actual updated fields, consolidated `profile_review` maintenance sessions, and optional manual visibility observations—requiring zero host permissions. Never implement anti-bot evasion or unattended remote profile updates unless an official authorized integration method is established.
 - **Consequences**: Zero extension permission expansion, full ToS compliance, and honest separation between local drafts and user-confirmed Naukri updates.
+
+## ADR-014: Local Deterministic Job Radar Without Automated Scraping (Phase 06)
+
+- **Status**: Accepted
+- **Official Sources**:
+  - Naukri Terms & Conditions (`https://www.naukri.com/termsconditions`), LinkedIn User Agreement (`https://www.linkedin.com/legal/user-agreement`), Wellfound Terms (`https://wellfound.com/terms`), Indeed Legal (`https://www.indeed.com/legal`).
+- **Context**: All major job platforms prohibit automated scraping, crawling, or bypassing technical barriers, and offer no free public unauthenticated job-seeker search APIs (Indeed's legacy public search API is deprecated).
+- **Decision**: Upgrade storage schema to `schemaVersion: 4` (`v3 -> v4` migration), keep `permissions: ["storage", "alarms", "notifications"]` with zero host permissions, separate hard `EligibilityEvaluation` (`eligible`, `ineligible`, `review_required`) from deterministic `evaluateJobMatch()` (`40%` skills, `25%` role, `15%` experience, `10%` location, `10%` employment type), prevent substring false positives via exact alias normalization, detect duplicates via source ID / canonical URL / fingerprint, and integrate `job_search` reminders via consolidated `SearchReviewSession` records.
+- **Consequences**: Full platform ToS compliance, zero external servers or runtime AI, explainable fresher/internship-aware ranking, and safe protection of application-referenced jobs.

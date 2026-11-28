@@ -32,7 +32,9 @@ describe('DashboardApp (Phase 02.1)', () => {
     renderDashboard();
 
     expect(screen.getByRole('heading', { name: 'Job Radar' })).toBeInTheDocument();
-    expect(screen.getByText(/No saved job searches yet/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Loading Job Radar|Job Radar · Local Deterministic Matching/i),
+    ).toBeInTheDocument();
 
     const sections = ['Profiles', 'Scheduler', 'Applications', 'Activity', 'Settings', 'Today'];
     for (const label of sections) {

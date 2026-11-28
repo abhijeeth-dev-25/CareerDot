@@ -82,7 +82,7 @@ All state is stored in `chrome.storage.local` under a versioned root key or name
 | `ProfileData`   | `careerd_profile`   | Multiple named `ProfileDraft[]` (`max 20`), `activeDraftId`, `ProfileSnapshot[]` (`max 50`), `MaintenanceSession[]`, manual `VisibilityObservation[]`, `lastConfirmedRemoteUpdateAt` |
 | `RadarData`     | `careerd_radar`     | `SavedSearch[]` (`max 100`), `JobOpportunity[]` (`max 500` with canonical URL & fingerprint), `SearchReviewSession[]` (`max 100`), optional `RadarPreferences`                       |
 | `SchedulerData` | `careerd_scheduler` | `ScheduleRule[]`, `ExecutionLog[]` (bounded, e.g. last 200 entries)                                                                                                                  |
-| `TrackerData`   | `careerd_tracker`   | `ApplicationRecord[]` (status, followUpDate, notes, statusHistory)                                                                                                                   |
+| `TrackerData`   | `careerd_tracker`   | `ApplicationRecord[]` (`max 500`, `jobId` reference, `statusHistory` `max 50`, `events` `max 50` with optional one-time `reminderTaskId`)                                            |
 
 ### Storage Quota, Retention & Migrations
 

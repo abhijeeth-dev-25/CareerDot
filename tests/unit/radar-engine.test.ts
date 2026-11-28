@@ -18,7 +18,6 @@ import {
   BACKUP_FORMAT_ID,
   CURRENT_SCHEMA_VERSION,
   JobOpportunitySchema,
-  STORAGE_KEYS,
   StorageController,
   createBrowserStorageAdapter,
   type JobOpportunity,
@@ -320,22 +319,7 @@ describe('Phase 06 Storage, Migrations & Scheduler Integration', () => {
     if (!job) throw new Error('Expected job');
 
     // Referential integrity: cannot delete job referenced by an application
-    const rawTracker = await adapter.get(STORAGE_KEYS.TRACKER);
-    await adapter.set({
-      [STORAGE_KEYS.TRACKER]: {
-        ...(rawTracker[STORAGE_KEYS.TRACKER] as object),
-        applications: [
-          {
-            id: 'app-1',
-            jobId: job.id,
-            status: 'saved',
-            statusHistory: [{ status: 'saved', changedAt: NOW.toISOString() }],
-            createdAt: NOW.toISOString(),
-            updatedAt: NOW.toISOString(),
-          },
-        ],
-      },
-    });
+    await controller.createApplication({ jobId: job.id, status: 'preparing' }, {}, NOW);
     await expect(controller.deleteJobOpportunity(job.id, NOW)).rejects.toThrow(
       /referenced by an application/i,
     );

@@ -6,6 +6,10 @@ import {
   recoverAndReconcileScheduler,
 } from '@/src/features/scheduler/executor';
 import {
+  ApplicationEventKindSchema,
+  ApplicationEventStatusSchema,
+  ApplicationSourceSchema,
+  ApplicationStatusSchema,
   CareerDotStorageError,
   EmploymentTypeSchema,
   FresherEligibilitySchema,
@@ -127,6 +131,56 @@ const RadarPreferencesPayloadSchema = z.object({
   preferredEmploymentTypes: z.array(EmploymentTypeSchema).max(5),
   remotePreference: RemotePreferenceSchema,
   fresherEligible: z.boolean(),
+});
+
+const CreateApplicationPayloadSchema = z.object({
+  jobId: NonEmptyIdSchema,
+  status: ApplicationStatusSchema.optional(),
+  source: ApplicationSourceSchema.optional(),
+  appliedAt: z.string().trim().min(1).max(60).optional(),
+  profileDraftId: NonEmptyIdSchema.optional(),
+  resumeReference: z.string().trim().min(1).max(200).optional(),
+  nextAction: z.string().trim().min(1).max(200).optional(),
+  followUpDate: z.string().trim().min(1).max(60).optional(),
+  notes: z.string().trim().min(1).max(4000).optional(),
+  allowDuplicateAttempt: z.boolean().optional(),
+});
+
+const UpdateApplicationPayloadSchema = z.object({
+  id: NonEmptyIdSchema,
+  status: ApplicationStatusSchema.optional(),
+  source: ApplicationSourceSchema.optional(),
+  appliedAt: z.string().trim().min(1).max(60).optional(),
+  profileDraftId: NonEmptyIdSchema.optional(),
+  resumeReference: z.string().trim().max(200).optional(),
+  nextAction: z.string().trim().max(200).optional(),
+  followUpDate: z.string().trim().max(60).optional(),
+  notes: z.string().trim().max(4000).optional(),
+  statusNote: z.string().trim().min(1).max(500).optional(),
+});
+
+const AddApplicationEventPayloadSchema = z.object({
+  applicationId: NonEmptyIdSchema,
+  kind: ApplicationEventKindSchema,
+  title: z.string().trim().min(1).max(160),
+  scheduledAt: z.string().trim().min(1).max(60),
+  meetingUrl: SafeHttpUrlSchema.optional(),
+  location: z.string().trim().min(1).max(160).optional(),
+  notes: z.string().trim().min(1).max(1000).optional(),
+  createReminder: z.boolean().optional(),
+  reminderAt: z.string().trim().min(1).max(60).optional(),
+  notificationsEnabled: z.boolean().optional(),
+});
+
+const UpdateApplicationEventPayloadSchema = z.object({
+  applicationId: NonEmptyIdSchema,
+  eventId: NonEmptyIdSchema,
+  title: z.string().trim().min(1).max(160).optional(),
+  scheduledAt: z.string().trim().min(1).max(60).optional(),
+  meetingUrl: SafeHttpUrlSchema.optional(),
+  location: z.string().trim().min(1).max(160).optional(),
+  notes: z.string().trim().min(1).max(1000).optional(),
+  status: ApplicationEventStatusSchema.optional(),
 });
 
 export const RuntimeRequestSchema = z.discriminatedUnion('type', [
@@ -282,6 +336,35 @@ export const RuntimeRequestSchema = z.discriminatedUnion('type', [
       note: z.string().trim().min(1).max(500).optional(),
     }),
   }),
+  z.object({ type: z.literal('APPLICATION_GET_STATE') }),
+  z.object({
+    type: z.literal('APPLICATION_CREATE'),
+    payload: CreateApplicationPayloadSchema,
+  }),
+  z.object({
+    type: z.literal('APPLICATION_UPDATE'),
+    payload: UpdateApplicationPayloadSchema,
+  }),
+  z.object({
+    type: z.literal('APPLICATION_ADD_NOTE'),
+    payload: z.object({
+      applicationId: NonEmptyIdSchema,
+      eventKind: z.enum(['recruiter_response', 'note']),
+      note: z.string().trim().min(1).max(500),
+    }),
+  }),
+  z.object({
+    type: z.literal('APPLICATION_ADD_EVENT'),
+    payload: AddApplicationEventPayloadSchema,
+  }),
+  z.object({
+    type: z.literal('APPLICATION_UPDATE_EVENT'),
+    payload: UpdateApplicationEventPayloadSchema,
+  }),
+  z.object({
+    type: z.literal('APPLICATION_DELETE'),
+    payload: z.object({ applicationId: NonEmptyIdSchema }),
+  }),
 ]);
 
 export type RuntimeRequest = z.infer<typeof RuntimeRequestSchema>;
@@ -325,7 +408,8 @@ export function isAuthorizedRuntimeSender(
     (messageType.startsWith('STORAGE_') ||
       messageType.startsWith('SCHEDULER_') ||
       messageType.startsWith('PROFILE_') ||
-      messageType.startsWith('RADAR_'))
+      messageType.startsWith('RADAR_') ||
+      messageType.startsWith('APPLICATION_'))
   ) {
     if (!sender.url) {
       return false;
@@ -586,6 +670,58 @@ export async function handleRuntimeMessage(
           now,
         );
         return { ok: true, data: res.radar };
+      }
+      case 'APPLICATION_GET_STATE': {
+        const tracker = await controller.getTrackerState(now);
+        return { ok: true, data: tracker };
+      }
+      case 'APPLICATION_CREATE': {
+        const { allowDuplicateAttempt, ...appInput } = request.payload;
+        const res = await controller.createApplication(
+          appInput,
+          { allowDuplicateAttempt: allowDuplicateAttempt ?? false },
+          now,
+        );
+        return { ok: true, data: res.tracker };
+      }
+      case 'APPLICATION_UPDATE': {
+        const res = await controller.updateApplication(request.payload, now);
+        if (
+          request.payload.status === 'offer' ||
+          request.payload.status === 'rejected' ||
+          request.payload.status === 'withdrawn'
+        ) {
+          await reconcileAndSyncAlarms(controller, now);
+        }
+        return { ok: true, data: res.tracker };
+      }
+      case 'APPLICATION_ADD_NOTE': {
+        const res = await controller.addApplicationTimelineNote(
+          request.payload.applicationId,
+          request.payload.eventKind,
+          request.payload.note,
+          now,
+        );
+        return { ok: true, data: res.tracker };
+      }
+      case 'APPLICATION_ADD_EVENT': {
+        const res = await controller.addApplicationEvent(request.payload, now);
+        if (request.payload.createReminder) {
+          await reconcileAndSyncAlarms(controller, now);
+        }
+        return { ok: true, data: res.tracker };
+      }
+      case 'APPLICATION_UPDATE_EVENT': {
+        const res = await controller.updateApplicationEvent(request.payload, now);
+        if (res.event.reminderTaskId) {
+          await reconcileAndSyncAlarms(controller, now);
+        }
+        return { ok: true, data: res.tracker };
+      }
+      case 'APPLICATION_DELETE': {
+        const tracker = await controller.deleteApplication(request.payload.applicationId, now);
+        await reconcileAndSyncAlarms(controller, now);
+        return { ok: true, data: tracker };
       }
     }
   } catch (err) {

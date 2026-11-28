@@ -264,6 +264,7 @@ describe('Phase 03 reliability & security regressions', () => {
       kind: 'profile_review',
       enabled: true,
       notificationsEnabled: true,
+      recurrenceMode: 'weekly',
       weekdays: [1, 4],
       timeOfDay: '09:30',
       missedRunPolicy: 'mark_missed',

@@ -105,3 +105,10 @@
 - **Context**: All major job platforms prohibit automated scraping, crawling, or bypassing technical barriers, and offer no free public unauthenticated job-seeker search APIs (Indeed's legacy public search API is deprecated).
 - **Decision**: Upgrade storage schema to `schemaVersion: 4` (`v3 -> v4` migration), keep `permissions: ["storage", "alarms", "notifications"]` with zero host permissions, separate hard `EligibilityEvaluation` (`eligible`, `ineligible`, `review_required`) from deterministic `evaluateJobMatch()` (`40%` skills, `25%` role, `15%` experience, `10%` location, `10%` employment type), prevent substring false positives via exact alias normalization, detect duplicates via source ID / canonical URL / fingerprint, and integrate `job_search` reminders via consolidated `SearchReviewSession` records.
 - **Consequences**: Full platform ToS compliance, zero external servers or runtime AI, explainable fresher/internship-aware ranking, and safe protection of application-referenced jobs.
+
+## ADR-015: Local Application Tracker & One-Time Event Reminders (Phase 07)
+
+- **Status**: Accepted
+- **Context**: Job seekers need to track applications, interviews, follow-ups, and timelines without duplicating full job descriptions, auto-submitting applications, or relying on repeating alarms that keep firing after a one-time event.
+- **Decision**: Upgrade storage schema to `schemaVersion: 5` (`v4 -> v5` migration mapping legacy `saved`/`interviewing` to `preparing`/`interview`), extend `ScheduledTaskSchema` with `recurrenceMode: 'once' | 'weekly'`, `runAt`, `applicationId`, and `applicationEventId` (auto-disabling on completion and verifying application/event state before firing), derive statistics purely from persisted records (`preparing` excluded from `submitted`), and provide formula-injection-safe CSV export via native `Blob` download.
+- **Consequences**: Zero new manifest permissions, atomic application-and-reminder lifecycle management, and clean separation between local preparation and user-confirmed submissions.

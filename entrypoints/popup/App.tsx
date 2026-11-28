@@ -12,6 +12,9 @@ import {
   ShieldCheck,
   Sun,
 } from 'lucide-react';
+import { computeApplicationStats } from '@/src/features/applications/stats';
+import { useTrackerState } from '@/src/features/applications/useTrackerState';
+import { useRadarState } from '@/src/features/radar/useRadarState';
 import { formatLocalDateTime } from '@/src/features/scheduler/recurrence';
 import {
   getUpcomingReminders,
@@ -44,7 +47,11 @@ export function PopupApp() {
   const { preference, setPreference } = useTheme();
   const [health, setHealth] = useState<HealthState>({ state: 'loading' });
   const { tasks } = useSchedulerState();
+  const { tracker } = useTrackerState();
+  const { radar } = useRadarState();
   const nextReminder = getUpcomingReminders(tasks)[0];
+  const nextAppEvent = computeApplicationStats(tracker.applications, radar.jobs)
+    .actionableEvents[0];
 
   useEffect(() => {
     let cancelled = false;
@@ -146,6 +153,16 @@ export function PopupApp() {
                 </p>
                 <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
                   Next: {formatLocalDateTime(nextReminder.nextOccurrence)}
+                </p>
+              </>
+            ) : nextAppEvent ? (
+              <>
+                <p className="truncate text-[13px] font-medium text-[var(--text-primary)]">
+                  {nextAppEvent.event.title} · {nextAppEvent.company}
+                </p>
+                <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                  {formatLocalDateTime(new Date(nextAppEvent.event.scheduledAt))}
+                  {nextAppEvent.overdue ? ' · Overdue' : ''}
                 </p>
               </>
             ) : (

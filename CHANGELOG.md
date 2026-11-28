@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Phase 07 — Application Tracker
+
+- Bumped storage schema to `schemaVersion: 5` with safe `v4 -> v5` migration (`src/shared/storage/migrations.ts`) mapping legacy `saved`/`interviewing` statuses to `preparing`/`interview` and adding `recurrenceMode: 'once' | 'weekly'`, `runAt`, `applicationId`, and `applicationEventId` to `ScheduledTaskSchema`.
+- Extended `StorageController` (`src/shared/storage/controller.ts`), `recurrence.ts`, `executor.ts`, and runtime messaging (`src/shared/messaging/runtime.ts`, `applicationClient.ts`) with full application CRUD, duplicate prevention, non-linear status transitions, timeline notes, one-time interview/follow-up reminders, and stale-claim verification.
+- Built `ApplicationsSection` (`src/features/applications/ApplicationsSection.tsx`), derived statistics & formula-injection-safe CSV export (`stats.ts`), `useTrackerState` (`useTrackerState.ts`), `Track Application` integration in `RadarSection`, and actionable interview/follow-up surfacing in Today (`entrypoints/dashboard/App.tsx`) and Popup (`entrypoints/popup/App.tsx`).
+- Added comprehensive Phase 07 engine, reminder, security, CSV, and UI tests (`tests/unit/applications-engine.test.ts`, `tests/unit/applications-ui.test.tsx`), reaching 120/120 passing tests across 26 files.
+
 ### Phase 06 — Job Radar & Deterministic Job Matching Engine
 
 - Bumped storage schema to `schemaVersion: 4` with safe `v3 -> v4` migration (`src/shared/storage/migrations.ts`) and hardened `SafeHttpUrlSchema` against embedded URL credentials.

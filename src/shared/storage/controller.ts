@@ -1,5 +1,9 @@
 import { detectJobDuplicate } from '@/src/features/radar/duplicates';
 import { canonicalizeJobUrl, computeJobFingerprint } from '@/src/features/radar/normalization';
+import {
+  CLOSED_APPLICATION_STATUSES,
+  SUBMITTED_APPLICATION_STATUSES,
+} from '@/src/features/applications/stats';
 import { compareProfileDraftWithSnapshot } from '@/src/features/profile/diff';
 import { ThemePreferenceSchema, type ThemePreference } from '@/src/shared/theme/theme';
 import { configureStorageAccessLevel, type StorageAdapter } from './adapter';
@@ -20,6 +24,8 @@ import {
 } from './repositories';
 import {
   CURRENT_SCHEMA_VERSION,
+  ApplicationEventSchema,
+  ApplicationRecordSchema,
   ExecutionLogSchema,
   JobAvailabilityStatusSchema,
   JobLifecycleStatusSchema,
@@ -43,6 +49,12 @@ import {
   VisibilityObservationSchema,
   createDefaultMeta,
   createDefaultWorkspaceData,
+  type ApplicationEvent,
+  type ApplicationEventKind,
+  type ApplicationEventStatus,
+  type ApplicationRecord,
+  type ApplicationSource,
+  type ApplicationStatus,
   type CareerDotBackupV1,
   type EmploymentType,
   type ExecutionLog,
@@ -68,6 +80,7 @@ import {
   type ScheduledTaskKind,
   type SchedulerCollection,
   type SearchReviewSession,
+  type TrackerCollection,
   type TriggerSource,
   type UserSettings,
   type VisibilityObservation,
@@ -171,6 +184,55 @@ export interface StartSearchReviewResult {
   radar: RadarCollection;
   created: boolean;
   skippedReason?: 'stale_claim' | 'duplicate_execution' | 'consolidated_pending' | undefined;
+}
+
+export interface CreateApplicationInput {
+  jobId: string;
+  status?: ApplicationStatus | undefined;
+  source?: ApplicationSource | undefined;
+  appliedAt?: string | undefined;
+  profileDraftId?: string | undefined;
+  resumeReference?: string | undefined;
+  nextAction?: string | undefined;
+  followUpDate?: string | undefined;
+  notes?: string | undefined;
+}
+
+export interface UpdateApplicationInput {
+  id: string;
+  status?: ApplicationStatus | undefined;
+  source?: ApplicationSource | undefined;
+  appliedAt?: string | undefined;
+  profileDraftId?: string | undefined;
+  resumeReference?: string | undefined;
+  nextAction?: string | undefined;
+  followUpDate?: string | undefined;
+  notes?: string | undefined;
+  statusNote?: string | undefined;
+}
+
+export interface AddApplicationEventInput {
+  applicationId: string;
+  kind: ApplicationEventKind;
+  title: string;
+  scheduledAt: string;
+  meetingUrl?: string | undefined;
+  location?: string | undefined;
+  notes?: string | undefined;
+  createReminder?: boolean | undefined;
+  reminderAt?: string | undefined;
+  notificationsEnabled?: boolean | undefined;
+}
+
+export interface UpdateApplicationEventInput {
+  applicationId: string;
+  eventId: string;
+  title?: string | undefined;
+  scheduledAt?: string | undefined;
+  meetingUrl?: string | undefined;
+  location?: string | undefined;
+  notes?: string | undefined;
+  status?: ApplicationEventStatus | undefined;
 }
 
 export interface CreateScheduleInput {
@@ -1718,24 +1780,34 @@ export class StorageController {
         if (scheduledFor.getTime() < eligibleBoundary) {
           return { claimed: false, reason: 'stale_occurrence' };
         }
-        if (!task.weekdays.includes(scheduledFor.getDay())) {
-          return { claimed: false, reason: 'stale_occurrence' };
-        }
-        const [hStr, mStr] = task.timeOfDay.split(':');
-        const dstCandidate = new Date(
-          scheduledFor.getFullYear(),
-          scheduledFor.getMonth(),
-          scheduledFor.getDate(),
-          Number(hStr),
-          Number(mStr),
-          0,
-          0,
-        );
-        if (
-          dstCandidate.getHours() !== scheduledFor.getHours() ||
-          dstCandidate.getMinutes() !== scheduledFor.getMinutes()
-        ) {
-          return { claimed: false, reason: 'stale_occurrence' };
+        if (task.recurrenceMode === 'once') {
+          if (!task.runAt) {
+            return { claimed: false, reason: 'stale_occurrence' };
+          }
+          const targetMs = new Date(task.runAt).getTime();
+          if (Math.abs(scheduledFor.getTime() - targetMs) > 60_000) {
+            return { claimed: false, reason: 'stale_occurrence' };
+          }
+        } else {
+          if (!task.weekdays.includes(scheduledFor.getDay())) {
+            return { claimed: false, reason: 'stale_occurrence' };
+          }
+          const [hStr, mStr] = task.timeOfDay.split(':');
+          const dstCandidate = new Date(
+            scheduledFor.getFullYear(),
+            scheduledFor.getMonth(),
+            scheduledFor.getDate(),
+            Number(hStr),
+            Number(mStr),
+            0,
+            0,
+          );
+          if (
+            dstCandidate.getHours() !== scheduledFor.getHours() ||
+            dstCandidate.getMinutes() !== scheduledFor.getMinutes()
+          ) {
+            return { claimed: false, reason: 'stale_occurrence' };
+          }
         }
       }
       if (
@@ -1852,7 +1924,14 @@ export class StorageController {
           : l,
       );
       const nextTasks = collection.tasks.map((t) =>
-        t.id === taskId ? { ...t, lastRunAt: iso, lastStatus: status } : t,
+        t.id === taskId
+          ? {
+              ...t,
+              lastRunAt: iso,
+              lastStatus: status,
+              ...(t.recurrenceMode === 'once' ? { enabled: false } : {}),
+            }
+          : t,
       );
       const nextCompleted = collection.completedKeys.includes(executionKey)
         ? collection.completedKeys
@@ -1972,10 +2051,14 @@ export class StorageController {
         if (!updatedStatus && !watermark) {
           return task;
         }
+        const disableOnce =
+          task.recurrenceMode === 'once' &&
+          (updatedStatus === 'missed' || updatedStatus === 'uncertain');
         return {
           ...task,
           ...(updatedStatus ? { lastStatus: updatedStatus } : {}),
           ...(watermark ? { lastHandledOccurrenceAt: watermark } : {}),
+          ...(disableOnce ? { enabled: false } : {}),
         };
       });
 
@@ -2030,6 +2113,559 @@ export class StorageController {
           [STORAGE_KEYS.SCHEDULER]: { ...parsed.data, tasks: nextTasks },
         });
       }
+    });
+  }
+
+  async getTrackerState(now: Date = new Date()): Promise<TrackerCollection> {
+    return this.enqueueWrite(async () => {
+      await initializeOrMigrateStorage(this.adapter, { now });
+      const raw = await this.adapter.get(STORAGE_KEYS.TRACKER);
+      return TrackerCollectionSchema.parse(raw[STORAGE_KEYS.TRACKER]);
+    });
+  }
+
+  async createApplication(
+    input: CreateApplicationInput,
+    options: { allowDuplicateAttempt?: boolean } = {},
+    now: Date = new Date(),
+  ): Promise<{ application: ApplicationRecord; tracker: TrackerCollection }> {
+    return this.enqueueWrite(async () => {
+      await initializeOrMigrateStorage(this.adapter, { now });
+      const raw = await this.adapter.get([STORAGE_KEYS.RADAR, STORAGE_KEYS.TRACKER]);
+      const radar = RadarCollectionSchema.parse(raw[STORAGE_KEYS.RADAR]);
+      const tracker = TrackerCollectionSchema.parse(raw[STORAGE_KEYS.TRACKER]);
+
+      const job = radar.jobs.find((j) => j.id === input.jobId);
+      if (!job) {
+        throw new CareerDotStorageError(
+          'VALIDATION_FAILED',
+          'Referenced job opportunity does not exist.',
+        );
+      }
+      if (tracker.applications.length >= 500) {
+        throw new CareerDotStorageError(
+          'VALIDATION_FAILED',
+          'Maximum of 500 application records reached.',
+        );
+      }
+      if (
+        !options.allowDuplicateAttempt &&
+        tracker.applications.some((a) => a.jobId === input.jobId)
+      ) {
+        throw new CareerDotStorageError(
+          'VALIDATION_FAILED',
+          `An application record already exists for "${job.title}" at ${job.company}.`,
+        );
+      }
+
+      const iso = now.toISOString();
+      const status: ApplicationStatus = input.status ?? 'preparing';
+      const isSubmitted = SUBMITTED_APPLICATION_STATUSES.has(status);
+      const appliedAt = input.appliedAt ?? (isSubmitted ? iso : undefined);
+
+      const application = ApplicationRecordSchema.parse({
+        id: crypto.randomUUID(),
+        jobId: input.jobId,
+        status,
+        source: input.source ?? 'job_radar',
+        ...(appliedAt ? { appliedAt } : {}),
+        ...(input.profileDraftId ? { profileDraftId: input.profileDraftId } : {}),
+        ...(input.resumeReference ? { resumeReference: input.resumeReference } : {}),
+        ...(input.nextAction ? { nextAction: input.nextAction } : {}),
+        ...(input.followUpDate ? { followUpDate: input.followUpDate } : {}),
+        ...(input.notes ? { notes: input.notes } : {}),
+        statusHistory: [
+          {
+            status,
+            changedAt: iso,
+            eventKind: isSubmitted ? 'submitted' : 'created',
+            note: isSubmitted
+              ? 'Recorded user-confirmed submitted application.'
+              : 'Created local preparing application.',
+          },
+        ],
+        events: [],
+        createdAt: iso,
+        updatedAt: iso,
+      });
+
+      const nextTracker = TrackerCollectionSchema.parse({
+        ...tracker,
+        applications: [...tracker.applications, application],
+      });
+      await this.adapter.set({ [STORAGE_KEYS.TRACKER]: nextTracker });
+      return { application, tracker: nextTracker };
+    });
+  }
+
+  async updateApplication(
+    input: UpdateApplicationInput,
+    now: Date = new Date(),
+  ): Promise<{ application: ApplicationRecord; tracker: TrackerCollection }> {
+    return this.enqueueWrite(async () => {
+      await initializeOrMigrateStorage(this.adapter, { now });
+      const raw = await this.adapter.get([STORAGE_KEYS.TRACKER, STORAGE_KEYS.SCHEDULER]);
+      const tracker = TrackerCollectionSchema.parse(raw[STORAGE_KEYS.TRACKER]);
+      const scheduler = SchedulerCollectionSchema.parse(raw[STORAGE_KEYS.SCHEDULER]);
+      const existing = tracker.applications.find((a) => a.id === input.id);
+      if (!existing) {
+        throw new CareerDotStorageError('VALIDATION_FAILED', 'Application record not found.');
+      }
+
+      const iso = now.toISOString();
+      const nextStatus = input.status ?? existing.status;
+      const statusChanged = nextStatus !== existing.status;
+
+      let nextHistory = [...existing.statusHistory];
+      if (statusChanged) {
+        const eventKind =
+          SUBMITTED_APPLICATION_STATUSES.has(nextStatus) && existing.status === 'preparing'
+            ? ('submitted' as const)
+            : nextStatus === 'offer' || nextStatus === 'rejected' || nextStatus === 'withdrawn'
+              ? ('outcome' as const)
+              : ('status_change' as const);
+        nextHistory = [
+          ...nextHistory,
+          {
+            status: nextStatus,
+            changedAt: iso,
+            eventKind,
+            ...(input.statusNote?.trim() ? { note: input.statusNote.trim() } : {}),
+          },
+        ].slice(-50);
+      }
+
+      const { appliedAt: prevAppliedAt, ...existingWithoutAppliedAt } = existing;
+      const appliedAt =
+        nextStatus === 'preparing'
+          ? input.appliedAt
+          : (input.appliedAt ??
+            prevAppliedAt ??
+            (SUBMITTED_APPLICATION_STATUSES.has(nextStatus) ? iso : undefined));
+
+      // When closing an application, cancel upcoming events and disable their reminders.
+      const isClosing =
+        CLOSED_APPLICATION_STATUSES.has(nextStatus) &&
+        !CLOSED_APPLICATION_STATUSES.has(existing.status);
+      const nextEvents = isClosing
+        ? existing.events.map((ev) =>
+            ev.status === 'upcoming' ? { ...ev, status: 'cancelled' as const, updatedAt: iso } : ev,
+          )
+        : existing.events;
+
+      const nextSchedulerTasks = isClosing
+        ? scheduler.tasks.map((t) =>
+            t.applicationId === existing.id && t.enabled
+              ? {
+                  ...t,
+                  enabled: false,
+                  scheduleRevision: (t.scheduleRevision ?? 1) + 1,
+                  updatedAt: iso,
+                }
+              : t,
+          )
+        : scheduler.tasks;
+      const schedulerChanged = nextSchedulerTasks.some((t, idx) => t !== scheduler.tasks[idx]);
+
+      const updated = ApplicationRecordSchema.parse({
+        ...existingWithoutAppliedAt,
+        status: nextStatus,
+        source: input.source ?? existing.source,
+        ...(appliedAt ? { appliedAt } : {}),
+        ...(input.profileDraftId !== undefined
+          ? input.profileDraftId
+            ? { profileDraftId: input.profileDraftId }
+            : {}
+          : existing.profileDraftId
+            ? { profileDraftId: existing.profileDraftId }
+            : {}),
+        ...(input.resumeReference !== undefined
+          ? input.resumeReference
+            ? { resumeReference: input.resumeReference }
+            : {}
+          : existing.resumeReference
+            ? { resumeReference: existing.resumeReference }
+            : {}),
+        ...(input.nextAction !== undefined
+          ? input.nextAction
+            ? { nextAction: input.nextAction }
+            : {}
+          : existing.nextAction
+            ? { nextAction: existing.nextAction }
+            : {}),
+        ...(input.followUpDate !== undefined
+          ? input.followUpDate
+            ? { followUpDate: input.followUpDate }
+            : {}
+          : existing.followUpDate
+            ? { followUpDate: existing.followUpDate }
+            : {}),
+        ...(input.notes !== undefined
+          ? input.notes
+            ? { notes: input.notes }
+            : {}
+          : existing.notes
+            ? { notes: existing.notes }
+            : {}),
+        events: nextEvents,
+        statusHistory: nextHistory,
+        updatedAt: iso,
+      });
+
+      const nextTracker = TrackerCollectionSchema.parse({
+        ...tracker,
+        applications: tracker.applications.map((a) => (a.id === input.id ? updated : a)),
+      });
+      await this.adapter.set({
+        [STORAGE_KEYS.TRACKER]: nextTracker,
+        ...(schedulerChanged
+          ? { [STORAGE_KEYS.SCHEDULER]: { ...scheduler, tasks: nextSchedulerTasks } }
+          : {}),
+      });
+      return { application: updated, tracker: nextTracker };
+    });
+  }
+
+  async addApplicationTimelineNote(
+    applicationId: string,
+    eventKind: 'recruiter_response' | 'note',
+    note: string,
+    now: Date = new Date(),
+  ): Promise<{ application: ApplicationRecord; tracker: TrackerCollection }> {
+    return this.enqueueWrite(async () => {
+      await initializeOrMigrateStorage(this.adapter, { now });
+      const raw = await this.adapter.get(STORAGE_KEYS.TRACKER);
+      const tracker = TrackerCollectionSchema.parse(raw[STORAGE_KEYS.TRACKER]);
+      const existing = tracker.applications.find((a) => a.id === applicationId);
+      if (!existing) {
+        throw new CareerDotStorageError('VALIDATION_FAILED', 'Application record not found.');
+      }
+      const trimmed = note.trim();
+      if (!trimmed) {
+        throw new CareerDotStorageError('VALIDATION_FAILED', 'Timeline note cannot be empty.');
+      }
+      const iso = now.toISOString();
+      const nextHistory = [
+        ...existing.statusHistory,
+        {
+          status: existing.status,
+          changedAt: iso,
+          eventKind,
+          note: trimmed,
+        },
+      ].slice(-50);
+
+      const updated = ApplicationRecordSchema.parse({
+        ...existing,
+        statusHistory: nextHistory,
+        updatedAt: iso,
+      });
+      const nextTracker = TrackerCollectionSchema.parse({
+        ...tracker,
+        applications: tracker.applications.map((a) => (a.id === applicationId ? updated : a)),
+      });
+      await this.adapter.set({ [STORAGE_KEYS.TRACKER]: nextTracker });
+      return { application: updated, tracker: nextTracker };
+    });
+  }
+
+  async addApplicationEvent(
+    input: AddApplicationEventInput,
+    now: Date = new Date(),
+  ): Promise<{ event: ApplicationEvent; tracker: TrackerCollection }> {
+    return this.enqueueWrite(async () => {
+      await initializeOrMigrateStorage(this.adapter, { now });
+      const raw = await this.adapter.get([STORAGE_KEYS.TRACKER, STORAGE_KEYS.SCHEDULER]);
+      const tracker = TrackerCollectionSchema.parse(raw[STORAGE_KEYS.TRACKER]);
+      const scheduler = SchedulerCollectionSchema.parse(raw[STORAGE_KEYS.SCHEDULER]);
+      const existing = tracker.applications.find((a) => a.id === input.applicationId);
+      if (!existing) {
+        throw new CareerDotStorageError('VALIDATION_FAILED', 'Application record not found.');
+      }
+      if (existing.events.length >= 50) {
+        throw new CareerDotStorageError(
+          'VALIDATION_FAILED',
+          'Maximum of 50 events per application reached.',
+        );
+      }
+
+      const iso = now.toISOString();
+      const eventId = crypto.randomUUID();
+      let reminderTaskId: string | undefined;
+      let nextSchedulerTasks = scheduler.tasks;
+
+      if (input.createReminder) {
+        const runAtDate = new Date(input.reminderAt ?? input.scheduledAt);
+        if (Number.isNaN(runAtDate.getTime())) {
+          throw new CareerDotStorageError('VALIDATION_FAILED', 'Invalid reminder timestamp.');
+        }
+        if (runAtDate.getTime() <= now.getTime()) {
+          throw new CareerDotStorageError(
+            'VALIDATION_FAILED',
+            'Reminder date and time must be in the future.',
+          );
+        }
+        reminderTaskId = crypto.randomUUID();
+        const hh = String(runAtDate.getHours()).padStart(2, '0');
+        const mm = String(runAtDate.getMinutes()).padStart(2, '0');
+        const task = ScheduledTaskSchema.parse({
+          id: reminderTaskId,
+          name: input.title.trim().slice(0, 120),
+          kind: 'follow_up',
+          enabled: true,
+          notificationsEnabled: input.notificationsEnabled ?? true,
+          recurrenceMode: 'once',
+          runAt: runAtDate.toISOString(),
+          applicationId: existing.id,
+          applicationEventId: eventId,
+          weekdays: [runAtDate.getDay()],
+          timeOfDay: `${hh}:${mm}`,
+          missedRunPolicy: 'notify_within_grace',
+          scheduleRevision: 1,
+          eligibleAfter: iso,
+          createdAt: iso,
+          updatedAt: iso,
+        });
+        nextSchedulerTasks = [...scheduler.tasks, task];
+      }
+
+      const event = ApplicationEventSchema.parse({
+        id: eventId,
+        kind: input.kind,
+        title: input.title,
+        scheduledAt: input.scheduledAt,
+        ...(input.meetingUrl ? { meetingUrl: input.meetingUrl } : {}),
+        ...(input.location ? { location: input.location } : {}),
+        ...(input.notes ? { notes: input.notes } : {}),
+        status: 'upcoming',
+        ...(reminderTaskId ? { reminderTaskId } : {}),
+        createdAt: iso,
+        updatedAt: iso,
+      });
+
+      const nextHistory = [
+        ...existing.statusHistory,
+        {
+          status: existing.status,
+          changedAt: iso,
+          eventKind: input.kind,
+          note: `${input.kind === 'interview' ? 'Scheduled interview' : 'Scheduled follow-up'}: ${input.title.trim()}`,
+        },
+      ].slice(-50);
+
+      const updatedApp = ApplicationRecordSchema.parse({
+        ...existing,
+        events: [...existing.events, event],
+        statusHistory: nextHistory,
+        updatedAt: iso,
+      });
+      const nextTracker = TrackerCollectionSchema.parse({
+        ...tracker,
+        applications: tracker.applications.map((a) => (a.id === existing.id ? updatedApp : a)),
+      });
+
+      await this.adapter.set({
+        [STORAGE_KEYS.TRACKER]: nextTracker,
+        ...(reminderTaskId
+          ? { [STORAGE_KEYS.SCHEDULER]: { ...scheduler, tasks: nextSchedulerTasks } }
+          : {}),
+      });
+      return { event, tracker: nextTracker };
+    });
+  }
+
+  async updateApplicationEvent(
+    input: UpdateApplicationEventInput,
+    now: Date = new Date(),
+  ): Promise<{ event: ApplicationEvent; tracker: TrackerCollection }> {
+    return this.enqueueWrite(async () => {
+      await initializeOrMigrateStorage(this.adapter, { now });
+      const raw = await this.adapter.get([STORAGE_KEYS.TRACKER, STORAGE_KEYS.SCHEDULER]);
+      const tracker = TrackerCollectionSchema.parse(raw[STORAGE_KEYS.TRACKER]);
+      const scheduler = SchedulerCollectionSchema.parse(raw[STORAGE_KEYS.SCHEDULER]);
+      const existing = tracker.applications.find((a) => a.id === input.applicationId);
+      if (!existing) {
+        throw new CareerDotStorageError('VALIDATION_FAILED', 'Application record not found.');
+      }
+      const existingEvent = existing.events.find((e) => e.id === input.eventId);
+      if (!existingEvent) {
+        throw new CareerDotStorageError('VALIDATION_FAILED', 'Application event not found.');
+      }
+
+      const iso = now.toISOString();
+      const nextStatus = input.status ?? existingEvent.status;
+      const nextScheduledAt = input.scheduledAt ?? existingEvent.scheduledAt;
+      const updatedEvent = ApplicationEventSchema.parse({
+        ...existingEvent,
+        title: input.title ?? existingEvent.title,
+        scheduledAt: nextScheduledAt,
+        ...(input.meetingUrl !== undefined
+          ? input.meetingUrl
+            ? { meetingUrl: input.meetingUrl }
+            : {}
+          : existingEvent.meetingUrl
+            ? { meetingUrl: existingEvent.meetingUrl }
+            : {}),
+        ...(input.location !== undefined
+          ? input.location
+            ? { location: input.location }
+            : {}
+          : existingEvent.location
+            ? { location: existingEvent.location }
+            : {}),
+        ...(input.notes !== undefined
+          ? input.notes
+            ? { notes: input.notes }
+            : {}
+          : existingEvent.notes
+            ? { notes: existingEvent.notes }
+            : {}),
+        status: nextStatus,
+        updatedAt: iso,
+        ...(nextStatus === 'completed' && !existingEvent.completedAt ? { completedAt: iso } : {}),
+      });
+
+      let nextSchedulerTasks = scheduler.tasks;
+      let schedulerChanged = false;
+      if (existingEvent.reminderTaskId) {
+        const linked = scheduler.tasks.find((t) => t.id === existingEvent.reminderTaskId);
+        if (linked) {
+          schedulerChanged = true;
+          if (nextStatus === 'completed' || nextStatus === 'cancelled') {
+            nextSchedulerTasks = scheduler.tasks.map((t) =>
+              t.id === linked.id
+                ? {
+                    ...t,
+                    enabled: false,
+                    scheduleRevision: (t.scheduleRevision ?? 1) + 1,
+                    updatedAt: iso,
+                  }
+                : t,
+            );
+          } else if (input.scheduledAt || input.title) {
+            const runAtDate = new Date(nextScheduledAt);
+            const hh = String(runAtDate.getHours()).padStart(2, '0');
+            const mm = String(runAtDate.getMinutes()).padStart(2, '0');
+            nextSchedulerTasks = scheduler.tasks.map((t) =>
+              t.id === linked.id
+                ? {
+                    ...t,
+                    name: updatedEvent.title.slice(0, 120),
+                    runAt: runAtDate.toISOString(),
+                    weekdays: [runAtDate.getDay()],
+                    timeOfDay: `${hh}:${mm}`,
+                    scheduleRevision: (t.scheduleRevision ?? 1) + 1,
+                    eligibleAfter: iso,
+                    updatedAt: iso,
+                  }
+                : t,
+            );
+          }
+        }
+      }
+
+      const nextHistory =
+        nextStatus !== existingEvent.status
+          ? [
+              ...existing.statusHistory,
+              {
+                status: existing.status,
+                changedAt: iso,
+                eventKind: existingEvent.kind,
+                note: `${existingEvent.title} marked ${nextStatus}.`,
+              },
+            ].slice(-50)
+          : existing.statusHistory;
+
+      const updatedApp = ApplicationRecordSchema.parse({
+        ...existing,
+        events: existing.events.map((e) => (e.id === input.eventId ? updatedEvent : e)),
+        statusHistory: nextHistory,
+        updatedAt: iso,
+      });
+      const nextTracker = TrackerCollectionSchema.parse({
+        ...tracker,
+        applications: tracker.applications.map((a) => (a.id === existing.id ? updatedApp : a)),
+      });
+
+      await this.adapter.set({
+        [STORAGE_KEYS.TRACKER]: nextTracker,
+        ...(schedulerChanged
+          ? { [STORAGE_KEYS.SCHEDULER]: { ...scheduler, tasks: nextSchedulerTasks } }
+          : {}),
+      });
+      return { event: updatedEvent, tracker: nextTracker };
+    });
+  }
+
+  async deleteApplication(
+    applicationId: string,
+    now: Date = new Date(),
+  ): Promise<TrackerCollection> {
+    return this.enqueueWrite(async () => {
+      await initializeOrMigrateStorage(this.adapter, { now });
+      const raw = await this.adapter.get([STORAGE_KEYS.TRACKER, STORAGE_KEYS.SCHEDULER]);
+      const tracker = TrackerCollectionSchema.parse(raw[STORAGE_KEYS.TRACKER]);
+      const scheduler = SchedulerCollectionSchema.parse(raw[STORAGE_KEYS.SCHEDULER]);
+
+      const nextTracker = TrackerCollectionSchema.parse({
+        ...tracker,
+        applications: tracker.applications.filter((a) => a.id !== applicationId),
+      });
+      const nextTasks = scheduler.tasks.filter((t) => t.applicationId !== applicationId);
+
+      await this.adapter.set({
+        [STORAGE_KEYS.TRACKER]: nextTracker,
+        ...(nextTasks.length !== scheduler.tasks.length
+          ? { [STORAGE_KEYS.SCHEDULER]: { ...scheduler, tasks: nextTasks } }
+          : {}),
+      });
+      return nextTracker;
+    });
+  }
+
+  async verifyApplicationReminderClaim(
+    applicationId: string,
+    applicationEventId: string | undefined,
+    taskId: string,
+    expectedWorkspaceEpoch: string,
+    expectedScheduleRevision: number,
+    triggerSource: TriggerSource,
+    now: Date = new Date(),
+  ): Promise<boolean> {
+    return this.enqueueWrite(async () => {
+      await initializeOrMigrateStorage(this.adapter, { now });
+      const raw = await this.adapter.get([STORAGE_KEYS.SCHEDULER, STORAGE_KEYS.TRACKER]);
+      const meta = await readValidatedMeta(this.adapter).catch(() => null);
+      if (!meta || (meta.workspaceEpoch ?? '') !== expectedWorkspaceEpoch) {
+        return false;
+      }
+      const scheduler = SchedulerCollectionSchema.safeParse(raw[STORAGE_KEYS.SCHEDULER]);
+      const tracker = TrackerCollectionSchema.safeParse(raw[STORAGE_KEYS.TRACKER]);
+      if (!scheduler.success || !tracker.success) {
+        return false;
+      }
+      const task = scheduler.data.tasks.find((t) => t.id === taskId);
+      if (!task) {
+        return false;
+      }
+      if (
+        triggerSource !== 'manual' &&
+        (!task.enabled || (task.scheduleRevision ?? 1) !== expectedScheduleRevision)
+      ) {
+        return false;
+      }
+      const app = tracker.data.applications.find((a) => a.id === applicationId);
+      if (!app || CLOSED_APPLICATION_STATUSES.has(app.status)) {
+        return false;
+      }
+      if (applicationEventId) {
+        const ev = app.events.find((e) => e.id === applicationEventId);
+        if (!ev || ev.status !== 'upcoming') {
+          return false;
+        }
+      }
+      return true;
     });
   }
 }

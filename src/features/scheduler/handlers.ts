@@ -33,7 +33,9 @@ export const TASK_HANDLERS: Record<ScheduledTaskKind, TaskHandler> = {
   follow_up: (task) =>
     Promise.resolve({
       title: `Follow-up Reminder: ${task.name}`,
-      message: 'Review pending applications and upcoming follow-up dates in CareerDot.',
+      message: task.applicationId
+        ? 'Scheduled application reminder is due. Open Applications to review and record your update.'
+        : 'Review pending applications and upcoming follow-up dates in CareerDot.',
       targetSection: 'applications',
     }),
 

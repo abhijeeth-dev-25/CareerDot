@@ -67,9 +67,32 @@ function buildLocalCandidate(
  * Handles month/year boundaries, leap years, DST transitions, and weekday masks.
  */
 export function computeNextOccurrence(
-  schedule: { weekdays: readonly number[]; timeOfDay: string },
+  schedule: {
+    weekdays: readonly number[];
+    timeOfDay: string;
+    recurrenceMode?: 'weekly' | 'once' | undefined;
+    runAt?: string | undefined;
+    lastHandledOccurrenceAt?: string | undefined;
+  },
   after: Date,
 ): Date | null {
+  if (schedule.recurrenceMode === 'once') {
+    if (!schedule.runAt) {
+      return null;
+    }
+    const target = new Date(schedule.runAt);
+    if (Number.isNaN(target.getTime())) {
+      return null;
+    }
+    if (
+      schedule.lastHandledOccurrenceAt &&
+      new Date(schedule.lastHandledOccurrenceAt).getTime() >= target.getTime()
+    ) {
+      return null;
+    }
+    return target.getTime() > after.getTime() ? target : null;
+  }
+
   const parsed = parseTimeOfDay(schedule.timeOfDay);
   if (!parsed || !isValidWeekdays(schedule.weekdays)) {
     return null;
@@ -108,9 +131,25 @@ export function computeNextOccurrence(
  * (checking today and the previous 7 days) for missed-run recovery.
  */
 export function computeLatestDueOccurrence(
-  schedule: { weekdays: readonly number[]; timeOfDay: string },
+  schedule: {
+    weekdays: readonly number[];
+    timeOfDay: string;
+    recurrenceMode?: 'weekly' | 'once' | undefined;
+    runAt?: string | undefined;
+  },
   now: Date,
 ): Date | null {
+  if (schedule.recurrenceMode === 'once') {
+    if (!schedule.runAt) {
+      return null;
+    }
+    const target = new Date(schedule.runAt);
+    if (Number.isNaN(target.getTime())) {
+      return null;
+    }
+    return target.getTime() <= now.getTime() ? target : null;
+  }
+
   const parsed = parseTimeOfDay(schedule.timeOfDay);
   if (!parsed || !isValidWeekdays(schedule.weekdays)) {
     return null;

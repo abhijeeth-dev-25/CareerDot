@@ -176,6 +176,59 @@ export const SCHEMA_MIGRATIONS: Record<number, MigrationStep> = {
       },
     };
   },
+  4: (state) => {
+    const rawTracker = (state[STORAGE_KEYS.TRACKER] as Record<string, unknown> | undefined) ?? {};
+    const rawApps = Array.isArray(rawTracker['applications']) ? rawTracker['applications'] : [];
+    const mapLegacyStatus = (raw: unknown): string => {
+      if (raw === 'saved') return 'preparing';
+      if (raw === 'interviewing') return 'interview';
+      return typeof raw === 'string' ? raw : 'preparing';
+    };
+
+    const applications = rawApps.map((a) => {
+      const app = a as Record<string, unknown>;
+      const rawHistory = Array.isArray(app['statusHistory']) ? app['statusHistory'] : [];
+      return {
+        ...app,
+        status: mapLegacyStatus(app['status']),
+        source: typeof app['source'] === 'string' ? app['source'] : 'job_radar',
+        events: Array.isArray(app['events']) ? app['events'] : [],
+        statusHistory: rawHistory.map((h) => {
+          const entry = h as Record<string, unknown>;
+          return {
+            ...entry,
+            status: mapLegacyStatus(entry['status']),
+          };
+        }),
+      };
+    });
+
+    const rawScheduler =
+      (state[STORAGE_KEYS.SCHEDULER] as Record<string, unknown> | undefined) ?? {};
+    const rawTasks = Array.isArray(rawScheduler['tasks']) ? rawScheduler['tasks'] : [];
+    const tasks = rawTasks.map((t) => {
+      const task = t as Record<string, unknown>;
+      return {
+        ...task,
+        recurrenceMode:
+          task['recurrenceMode'] === 'once' || task['recurrenceMode'] === 'weekly'
+            ? task['recurrenceMode']
+            : 'weekly',
+      };
+    });
+
+    return {
+      ...state,
+      [STORAGE_KEYS.TRACKER]: {
+        ...rawTracker,
+        applications,
+      },
+      [STORAGE_KEYS.SCHEDULER]: {
+        ...rawScheduler,
+        tasks,
+      },
+    };
+  },
 };
 
 export interface InitializeStorageOptions {

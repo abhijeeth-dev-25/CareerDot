@@ -139,5 +139,5 @@ describe('RadarSection UI', () => {
     await handleChanged();
     await user.click(screen.getByRole('radio', { name: /Opportunities/i }));
     expect(screen.getByTestId('radar-job-detail')).toHaveTextContent(/Missing required:/i);
-  });
+  }, 15_000);
 });

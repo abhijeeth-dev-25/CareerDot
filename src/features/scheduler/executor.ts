@@ -112,6 +112,18 @@ export async function executeTaskOccurrence(
       if (reviewResult.skippedReason === 'stale_claim') {
         return { executed: false, reason: 'stale_claim' };
       }
+    } else if (claim.task.kind === 'follow_up' && claim.task.applicationId) {
+      const validAppReminder = await controller.verifyApplicationReminderClaim(
+        claim.task.applicationId,
+        claim.task.applicationEventId,
+        claim.task.id,
+        claim.workspaceEpoch,
+        claim.scheduleRevision,
+        triggerSource,
+      );
+      if (!validAppReminder) {
+        return { executed: false, reason: 'stale_claim' };
+      }
     }
 
     const handler = TASK_HANDLERS[claim.task.kind];

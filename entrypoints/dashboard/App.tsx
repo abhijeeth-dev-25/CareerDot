@@ -13,10 +13,14 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
+import { ApplicationsSection } from '@/src/features/applications/ApplicationsSection';
+import { computeApplicationStats } from '@/src/features/applications/stats';
+import { useTrackerState } from '@/src/features/applications/useTrackerState';
 import { ProfilesSection } from '@/src/features/profile/ProfilesSection';
 import { useProfileState } from '@/src/features/profile/useProfileState';
 import { RadarSection } from '@/src/features/radar/RadarSection';
 import { useRadarState } from '@/src/features/radar/useRadarState';
+import { createApplicationClient } from '@/src/shared/messaging/applicationClient';
 import { ActivitySection } from '@/src/features/scheduler/ActivitySection';
 import { SchedulerSection } from '@/src/features/scheduler/SchedulerSection';
 import { TASK_KIND_LABELS, formatLocalDateTime } from '@/src/features/scheduler/recurrence';
@@ -74,7 +78,12 @@ export function DashboardApp() {
   const schedulerState = useSchedulerState();
   const profileState = useProfileState();
   const radarState = useRadarState();
+  const trackerState = useTrackerState();
   const upcomingReminders = getUpcomingReminders(schedulerState.tasks);
+  const appStats = computeApplicationStats(
+    trackerState.tracker.applications,
+    radarState.radar.jobs,
+  );
 
   const selectSection = useCallback((section: DashboardSection) => {
     setActiveSection(section);
@@ -257,6 +266,49 @@ export function DashboardApp() {
               )}
             </section>
 
+            {appStats.actionableEvents.length > 0 && (
+              <section aria-labelledby="app-events-heading">
+                <div className="mb-3 flex items-center justify-between">
+                  <h3
+                    id="app-events-heading"
+                    className="text-xs font-semibold tracking-wider text-[var(--text-secondary)] uppercase"
+                  >
+                    Upcoming Interviews &amp; Follow-ups
+                  </h3>
+                </div>
+                <ul
+                  className="divide-y divide-[var(--border-default)] rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)]"
+                  data-testid="today-application-events"
+                >
+                  {appStats.actionableEvents.slice(0, 5).map((item) => (
+                    <li
+                      key={item.event.id}
+                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-[13px] font-medium text-[var(--text-primary)]">
+                          {item.event.title} · {item.jobTitle} ({item.company})
+                        </p>
+                        <p className="text-xs text-[var(--text-secondary)]">
+                          {formatLocalDateTime(new Date(item.event.scheduledAt))}
+                          {item.overdue ? ' · Overdue' : ''}
+                        </p>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          selectSection('applications');
+                        }}
+                      >
+                        Open
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
             <section aria-labelledby="career-areas-heading">
               <h3
                 id="career-areas-heading"
@@ -310,12 +362,33 @@ export function DashboardApp() {
             loading={radarState.loading}
             radar={radarState.radar}
             profile={profileState.profile}
+            applications={trackerState.tracker.applications}
             onChanged={radarState.refresh}
             onOpenScheduler={() => {
               selectSection('scheduler');
             }}
             onOpenProfiles={() => {
               selectSection('profiles');
+            }}
+            onTrackApplication={async (job) => {
+              const activeDraft =
+                profileState.profile.drafts.find(
+                  (d) => d.id === profileState.profile.activeDraftId,
+                ) ?? profileState.profile.drafts[0];
+              await createApplicationClient({
+                jobId: job.id,
+                status: 'preparing',
+                source: 'job_radar',
+                ...(activeDraft ? { profileDraftId: activeDraft.id } : {}),
+                ...(activeDraft?.resumeReference
+                  ? { resumeReference: activeDraft.resumeReference }
+                  : {}),
+              });
+              await trackerState.refresh();
+              selectSection('applications');
+            }}
+            onOpenApplications={() => {
+              selectSection('applications');
             }}
           />
         );
@@ -344,10 +417,14 @@ export function DashboardApp() {
 
       case 'applications':
         return (
-          <EmptyState
-            icon={<Briefcase className="h-4 w-4" aria-hidden="true" />}
-            title="No tracked applications"
-            description="Save opportunities, track application stages from saved to offer, set follow-up dates, and keep private interview notes locally."
+          <ApplicationsSection
+            loading={trackerState.loading}
+            tracker={trackerState.tracker}
+            jobs={radarState.radar.jobs}
+            profile={profileState.profile}
+            onChanged={async () => {
+              await Promise.all([trackerState.refresh(), radarState.refresh()]);
+            }}
           />
         );
 

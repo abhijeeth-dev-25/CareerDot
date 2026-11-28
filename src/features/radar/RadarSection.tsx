@@ -25,6 +25,7 @@ import {
 } from '@/src/shared/messaging/radarClient';
 import {
   SafeHttpUrlSchema,
+  type ApplicationRecord,
   type EmploymentType,
   type FresherEligibility,
   type JobAvailabilityStatus,
@@ -63,9 +64,12 @@ export interface RadarSectionProps {
   loading: boolean;
   radar: RadarCollection;
   profile: ProfileCollection;
+  applications?: ApplicationRecord[] | undefined;
   onChanged: () => Promise<void>;
   onOpenScheduler: () => void;
   onOpenProfiles: () => void;
+  onTrackApplication?: ((job: JobOpportunity) => Promise<void>) | undefined;
+  onOpenApplications?: (() => void) | undefined;
 }
 
 function splitComma(raw: string): string[] {
@@ -175,9 +179,12 @@ export function RadarSection({
   loading,
   radar,
   profile,
+  applications = [],
   onChanged,
   onOpenScheduler,
   onOpenProfiles,
+  onTrackApplication,
+  onOpenApplications,
 }: RadarSectionProps) {
   const [tab, setTab] = useState<RadarTab>('opportunities');
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; message: string } | null>(
@@ -949,6 +956,38 @@ export function RadarSection({
                       >
                         Open Original
                       </Button>
+                      {(() => {
+                        const existingApp = applications.find(
+                          (a) => a.jobId === selectedItem.job.id,
+                        );
+                        if (existingApp) {
+                          return (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => {
+                                onOpenApplications?.();
+                              }}
+                            >
+                              Tracked: {existingApp.status}
+                            </Button>
+                          );
+                        }
+                        if (onTrackApplication) {
+                          return (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => {
+                                void onTrackApplication(selectedItem.job);
+                              }}
+                            >
+                              Track Application
+                            </Button>
+                          );
+                        }
+                        return null;
+                      })()}
                       <Button
                         size="sm"
                         variant={

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ThemePreferenceSchema } from '@/src/shared/theme/theme';
 
-export const CURRENT_SCHEMA_VERSION = 4 as const;
+export const CURRENT_SCHEMA_VERSION = 5 as const;
 export const BACKUP_FORMAT_ID = 'careerdot-backup' as const;
 
 /** Chrome 114+ chrome.storage.local quota (10 MB). */
@@ -239,6 +239,9 @@ export type ExecutionStatus = z.infer<typeof ExecutionStatusSchema>;
 export const TriggerSourceSchema = z.enum(['scheduled', 'manual', 'recovery']);
 export type TriggerSource = z.infer<typeof TriggerSourceSchema>;
 
+export const ScheduledTaskRecurrenceModeSchema = z.enum(['weekly', 'once']);
+export type ScheduledTaskRecurrenceMode = z.infer<typeof ScheduledTaskRecurrenceModeSchema>;
+
 export const ScheduledTaskSchema = z
   .object({
     id: NonEmptyIdSchema,
@@ -246,6 +249,10 @@ export const ScheduledTaskSchema = z
     kind: ScheduledTaskKindSchema,
     enabled: z.boolean(),
     notificationsEnabled: z.boolean(),
+    recurrenceMode: ScheduledTaskRecurrenceModeSchema.default('weekly'),
+    runAt: IsoTimestampSchema.optional(),
+    applicationId: NonEmptyIdSchema.optional(),
+    applicationEventId: NonEmptyIdSchema.optional(),
     weekdays: z.array(z.number().int().min(0).max(6)).min(1).max(7),
     timeOfDay: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Expected HH:mm 24-hour time.'),
     missedRunPolicy: MissedRunPolicySchema,
@@ -467,33 +474,85 @@ export const RadarCollectionSchema = z
 export type RadarCollection = z.infer<typeof RadarCollectionSchema>;
 
 export const ApplicationStatusSchema = z.enum([
-  'saved',
+  'preparing',
   'applied',
-  'interviewing',
+  'assessment',
+  'interview',
   'offer',
   'rejected',
   'withdrawn',
 ]);
 export type ApplicationStatus = z.infer<typeof ApplicationStatusSchema>;
 
+export const ApplicationSourceSchema = z.enum([
+  'job_radar',
+  'manual_external',
+  'company_career',
+  'naukri',
+  'linkedin',
+  'wellfound',
+  'indeed',
+  'other',
+]);
+export type ApplicationSource = z.infer<typeof ApplicationSourceSchema>;
+
+export const ApplicationEventKindSchema = z.enum(['interview', 'follow_up']);
+export type ApplicationEventKind = z.infer<typeof ApplicationEventKindSchema>;
+
+export const ApplicationEventStatusSchema = z.enum(['upcoming', 'completed', 'cancelled']);
+export type ApplicationEventStatus = z.infer<typeof ApplicationEventStatusSchema>;
+
+export const ApplicationEventSchema = z.object({
+  id: NonEmptyIdSchema,
+  kind: ApplicationEventKindSchema,
+  title: z.string().trim().min(1).max(160),
+  scheduledAt: IsoTimestampSchema,
+  meetingUrl: SafeHttpUrlSchema.optional(),
+  location: z.string().trim().min(1).max(160).optional(),
+  notes: z.string().trim().min(1).max(1000).optional(),
+  status: ApplicationEventStatusSchema.default('upcoming'),
+  reminderTaskId: NonEmptyIdSchema.optional(),
+  createdAt: IsoTimestampSchema,
+  updatedAt: IsoTimestampSchema,
+  completedAt: IsoTimestampSchema.optional(),
+});
+export type ApplicationEvent = z.infer<typeof ApplicationEventSchema>;
+
 export const ApplicationStatusHistoryEntrySchema = z.object({
   status: ApplicationStatusSchema,
   changedAt: IsoTimestampSchema,
   note: OptionalNoteSchema,
+  eventKind: z
+    .enum([
+      'created',
+      'submitted',
+      'status_change',
+      'recruiter_response',
+      'interview',
+      'follow_up',
+      'outcome',
+      'note',
+    ])
+    .optional(),
 });
 export type ApplicationStatusHistoryEntry = z.infer<typeof ApplicationStatusHistoryEntrySchema>;
 
 /**
- * References JobOpportunity by jobId only — never duplicates job title, company, or URL.
+ * References JobOpportunity by jobId only — never duplicates full job descriptions or company records.
  */
 export const ApplicationRecordSchema = z.object({
   id: NonEmptyIdSchema,
   jobId: NonEmptyIdSchema,
   status: ApplicationStatusSchema,
+  source: ApplicationSourceSchema.default('job_radar'),
   appliedAt: IsoTimestampSchema.optional(),
+  profileDraftId: NonEmptyIdSchema.optional(),
+  resumeReference: z.string().trim().min(1).max(200).optional(),
+  nextAction: z.string().trim().min(1).max(200).optional(),
   followUpDate: IsoTimestampSchema.optional(),
   notes: z.string().trim().min(1).max(4000).optional(),
   statusHistory: z.array(ApplicationStatusHistoryEntrySchema).max(50),
+  events: z.array(ApplicationEventSchema).max(50).default([]),
   createdAt: IsoTimestampSchema,
   updatedAt: IsoTimestampSchema,
 });
@@ -525,6 +584,28 @@ export const WorkspaceDataSchema = z
           path: ['tracker', 'applications', index, 'jobId'],
           message: `Application "${app.id}" references missing job "${app.jobId}".`,
         });
+      }
+    });
+    const appMap = new Map(workspace.tracker.applications.map((a) => [a.id, a]));
+    workspace.scheduler.tasks.forEach((task, index) => {
+      if (task.applicationId) {
+        const app = appMap.get(task.applicationId);
+        if (!app) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['scheduler', 'tasks', index, 'applicationId'],
+            message: `Reminder task "${task.id}" references missing application "${task.applicationId}".`,
+          });
+        } else if (
+          task.applicationEventId &&
+          !app.events.some((e) => e.id === task.applicationEventId)
+        ) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['scheduler', 'tasks', index, 'applicationEventId'],
+            message: `Reminder task "${task.id}" references missing event "${task.applicationEventId}".`,
+          });
+        }
       }
     });
   });

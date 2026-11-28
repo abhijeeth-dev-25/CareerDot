@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Phase 08 — Production Hardening & Comprehensive Quality Assurance
+
+- Hardened background recovery (`entrypoints/background.ts`) so `PING`, `STORAGE_IMPORT_BACKUP`, and `STORAGE_RESET_WORKSPACE` bypass `ensureSchedulerReady()` when storage is corrupted or from an unsupported future schema version.
+- Enforced bidirectional ownership between `ApplicationEvent.reminderTaskId` and `ScheduledTask.applicationId` / `applicationEventId` (`src/shared/storage/schemas.ts`, `src/shared/storage/controller.ts`), rejected `createReminder: true` on closed applications, and validated future timestamps on rescheduled active event reminders.
+- Enforced the 100-task scheduler cap in `createScheduledTask` and `addApplicationEvent`, finalized stale `'running'` logs to `'uncertain'` on concurrent `scheduleRevision` changes (`src/features/scheduler/executor.ts`, `controller.ts`), and guarded `clearAllCareerDotAlarms()` against alarm API failures.
+- Redacted unexpected non-`CareerDotStorageError` exception messages in `runtime.ts` and `entrypoints/background.ts`.
+- Fixed `Dialog` focus restoration on close and added viewport-safe scrollable overflow (`src/shared/ui/Dialog.tsx`), added compact JSON export fallback (`DataPrivacySection.tsx`), surfaced `Track Application` and event action errors (`App.tsx`, `RadarSection.tsx`, `ApplicationsSection.tsx`), and added an explicit `Offer` closed-status consequence notice.
+- Added Phase 08 storage stress, multi-version migration (`v1`–`v5`), scheduler reliability, cross-feature integration, and accessibility tests (`tests/unit/phase08-storage-migrations-stress.test.ts`, `tests/unit/phase08-hardening-integration.test.tsx`), reaching 133/133 passing tests across 29 files.
+- Created `docs/PHASE_08_REVIEW.md` and `docs/MANUAL_ACCEPTANCE_TESTS.md`.
+
 ### Phase 07 — Application Tracker
 
 - Bumped storage schema to `schemaVersion: 5` with safe `v4 -> v5` migration (`src/shared/storage/migrations.ts`) mapping legacy `saved`/`interviewing` statuses to `preparing`/`interview` and adding `recurrenceMode: 'once' | 'weekly'`, `runAt`, `applicationId`, and `applicationEventId` to `ScheduledTaskSchema`.

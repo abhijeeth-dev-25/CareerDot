@@ -1646,6 +1646,12 @@ export class StorageController {
       await initializeOrMigrateStorage(this.adapter, { now });
       const raw = await this.adapter.get(STORAGE_KEYS.SCHEDULER);
       const collection = SchedulerCollectionSchema.parse(raw[STORAGE_KEYS.SCHEDULER]);
+      if (collection.tasks.length >= 100) {
+        throw new CareerDotStorageError(
+          'VALIDATION_FAILED',
+          'Maximum of 100 scheduled tasks reached. Delete an unused schedule first.',
+        );
+      }
       const iso = now.toISOString();
       const task = ScheduledTaskSchema.parse({
         id: crypto.randomUUID(),
@@ -1661,11 +1667,14 @@ export class StorageController {
         createdAt: iso,
         updatedAt: iso,
       });
-      const nextTasks = [...collection.tasks, task];
-      await this.adapter.set({
-        [STORAGE_KEYS.SCHEDULER]: { ...collection, tasks: nextTasks },
+      const nextCollection = SchedulerCollectionSchema.parse({
+        ...collection,
+        tasks: [...collection.tasks, task],
       });
-      return { task, tasks: nextTasks };
+      await this.adapter.set({
+        [STORAGE_KEYS.SCHEDULER]: nextCollection,
+      });
+      return { task, tasks: nextCollection.tasks };
     });
   }
 
@@ -1905,6 +1914,21 @@ export class StorageController {
         return false;
       }
       if (triggerSource !== 'manual' && (task.scheduleRevision ?? 1) !== expectedScheduleRevision) {
+        if (status === 'uncertain') {
+          const nextLogs = collection.logs.map((l) =>
+            l.id === logId && l.status === 'running'
+              ? ExecutionLogSchema.parse({
+                  ...l,
+                  status: 'uncertain',
+                  finishedAt: now.toISOString(),
+                  ...(message ? { message } : {}),
+                })
+              : l,
+          );
+          await this.adapter.set({
+            [STORAGE_KEYS.SCHEDULER]: { ...collection, logs: nextLogs },
+          });
+        }
         return false;
       }
       const hasLog = collection.logs.some((l) => l.id === logId);
@@ -2395,6 +2419,18 @@ export class StorageController {
       let nextSchedulerTasks = scheduler.tasks;
 
       if (input.createReminder) {
+        if (CLOSED_APPLICATION_STATUSES.has(existing.status)) {
+          throw new CareerDotStorageError(
+            'VALIDATION_FAILED',
+            'Cannot schedule an active reminder for a closed application.',
+          );
+        }
+        if (scheduler.tasks.length >= 100) {
+          throw new CareerDotStorageError(
+            'VALIDATION_FAILED',
+            'Maximum of 100 scheduled tasks reached. Delete an unused schedule first.',
+          );
+        }
         const runAtDate = new Date(input.reminderAt ?? input.scheduledAt);
         if (Number.isNaN(runAtDate.getTime())) {
           throw new CareerDotStorageError('VALIDATION_FAILED', 'Invalid reminder timestamp.');
@@ -2544,6 +2580,15 @@ export class StorageController {
             );
           } else if (input.scheduledAt || input.title) {
             const runAtDate = new Date(nextScheduledAt);
+            if (Number.isNaN(runAtDate.getTime())) {
+              throw new CareerDotStorageError('VALIDATION_FAILED', 'Invalid event timestamp.');
+            }
+            if (input.scheduledAt && linked.enabled && runAtDate.getTime() <= now.getTime()) {
+              throw new CareerDotStorageError(
+                'VALIDATION_FAILED',
+                'Rescheduled reminder date and time must be in the future.',
+              );
+            }
             const hh = String(runAtDate.getHours()).padStart(2, '0');
             const mm = String(runAtDate.getMinutes()).padStart(2, '0');
             nextSchedulerTasks = scheduler.tasks.map((t) =>
@@ -2646,7 +2691,7 @@ export class StorageController {
         return false;
       }
       const task = scheduler.data.tasks.find((t) => t.id === taskId);
-      if (!task) {
+      if (!task || task.applicationId !== applicationId) {
         return false;
       }
       if (
@@ -2660,8 +2705,11 @@ export class StorageController {
         return false;
       }
       if (applicationEventId) {
+        if (task.applicationEventId !== applicationEventId) {
+          return false;
+        }
         const ev = app.events.find((e) => e.id === applicationEventId);
-        if (!ev || ev.status !== 'upcoming') {
+        if (!ev || ev.status !== 'upcoming' || ev.reminderTaskId !== taskId) {
           return false;
         }
       }

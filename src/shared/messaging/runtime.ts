@@ -734,7 +734,7 @@ export async function handleRuntimeMessage(
     }
     return {
       ok: false,
-      error: err instanceof Error ? err.message : 'Unexpected background storage error.',
+      error: 'Unexpected background storage error.',
     } satisfies RuntimeErrorResult;
   }
 }

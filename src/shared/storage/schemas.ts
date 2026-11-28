@@ -587,7 +587,17 @@ export const WorkspaceDataSchema = z
       }
     });
     const appMap = new Map(workspace.tracker.applications.map((a) => [a.id, a]));
+    const taskMap = new Map(workspace.scheduler.tasks.map((t) => [t.id, t]));
+
     workspace.scheduler.tasks.forEach((task, index) => {
+      if (task.applicationEventId && !task.applicationId) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['scheduler', 'tasks', index, 'applicationEventId'],
+          message: `Reminder task "${task.id}" references an event without an applicationId.`,
+        });
+        return;
+      }
       if (task.applicationId) {
         const app = appMap.get(task.applicationId);
         if (!app) {
@@ -596,17 +606,43 @@ export const WorkspaceDataSchema = z
             path: ['scheduler', 'tasks', index, 'applicationId'],
             message: `Reminder task "${task.id}" references missing application "${task.applicationId}".`,
           });
-        } else if (
-          task.applicationEventId &&
-          !app.events.some((e) => e.id === task.applicationEventId)
+        } else if (task.applicationEventId) {
+          const ev = app.events.find((e) => e.id === task.applicationEventId);
+          if (!ev) {
+            ctx.addIssue({
+              code: 'custom',
+              path: ['scheduler', 'tasks', index, 'applicationEventId'],
+              message: `Reminder task "${task.id}" references missing event "${task.applicationEventId}".`,
+            });
+          } else if (ev.reminderTaskId !== task.id) {
+            ctx.addIssue({
+              code: 'custom',
+              path: ['scheduler', 'tasks', index, 'applicationEventId'],
+              message: `Reminder task "${task.id}" is not owned by event "${task.applicationEventId}".`,
+            });
+          }
+        }
+      }
+    });
+
+    workspace.tracker.applications.forEach((app, appIndex) => {
+      app.events.forEach((ev, evIndex) => {
+        if (!ev.reminderTaskId) {
+          return;
+        }
+        const linkedTask = taskMap.get(ev.reminderTaskId);
+        if (
+          !linkedTask ||
+          linkedTask.applicationId !== app.id ||
+          linkedTask.applicationEventId !== ev.id
         ) {
           ctx.addIssue({
             code: 'custom',
-            path: ['scheduler', 'tasks', index, 'applicationEventId'],
-            message: `Reminder task "${task.id}" references missing event "${task.applicationEventId}".`,
+            path: ['tracker', 'applications', appIndex, 'events', evIndex, 'reminderTaskId'],
+            message: `Event "${ev.id}" references unowned or missing reminder task "${ev.reminderTaskId}".`,
           });
         }
-      }
+      });
     });
   });
 export type WorkspaceData = z.infer<typeof WorkspaceDataSchema>;

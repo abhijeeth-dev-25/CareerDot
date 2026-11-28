@@ -44,8 +44,12 @@ function formatBytes(bytes: number): string {
   return `${mb.toFixed(2)} MB`;
 }
 
-function triggerJsonDownload(filename: string, data: unknown): void {
-  const json = JSON.stringify(data, null, 2);
+function triggerJsonDownload(filename: string, data: unknown): number {
+  const pretty = JSON.stringify(data, null, 2);
+  const encoder = new TextEncoder();
+  const prettyBytes = encoder.encode(pretty).byteLength;
+  const json = prettyBytes <= MAX_IMPORT_FILE_BYTES ? pretty : JSON.stringify(data);
+  const actualBytes = encoder.encode(json).byteLength;
   const blob = new Blob([json], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
@@ -55,6 +59,7 @@ function triggerJsonDownload(filename: string, data: unknown): void {
   anchor.click();
   anchor.remove();
   URL.revokeObjectURL(url);
+  return actualBytes;
 }
 
 export function DataPrivacySection({ onOpenGuarantees }: DataPrivacySectionProps) {
@@ -113,10 +118,10 @@ export function DataPrivacySection({ onOpenGuarantees }: DataPrivacySectionProps
 
     const dateStamp = result.data.exportedAt.slice(0, 10);
     try {
-      triggerJsonDownload(`careerdot-backup-${dateStamp}.json`, result.data);
+      const bytes = triggerJsonDownload(`careerdot-backup-${dateStamp}.json`, result.data);
       setFeedback({
         kind: 'success',
-        message: `Backup exported (${formatBytes(new TextEncoder().encode(JSON.stringify(result.data)).byteLength)}).`,
+        message: `Backup exported (${formatBytes(bytes)}).`,
       });
       return true;
     } catch (err) {

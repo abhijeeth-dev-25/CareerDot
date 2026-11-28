@@ -96,6 +96,17 @@ export async function executeTaskOccurrence(
         },
       );
       if (sessionResult.skippedReason === 'stale_claim') {
+        await controller.completeTaskExecution(
+          claim.logId,
+          claim.task.id,
+          claim.workspaceEpoch,
+          claim.scheduleRevision,
+          triggerSource,
+          executionKey,
+          'uncertain',
+          'Skipped due to concurrent schedule change or reset.',
+          new Date(),
+        );
         return { executed: false, reason: 'stale_claim' };
       }
     } else if (claim.task.kind === 'job_search') {
@@ -110,6 +121,17 @@ export async function executeTaskOccurrence(
         },
       );
       if (reviewResult.skippedReason === 'stale_claim') {
+        await controller.completeTaskExecution(
+          claim.logId,
+          claim.task.id,
+          claim.workspaceEpoch,
+          claim.scheduleRevision,
+          triggerSource,
+          executionKey,
+          'uncertain',
+          'Skipped due to concurrent schedule change or reset.',
+          new Date(),
+        );
         return { executed: false, reason: 'stale_claim' };
       }
     } else if (claim.task.kind === 'follow_up' && claim.task.applicationId) {
@@ -122,6 +144,17 @@ export async function executeTaskOccurrence(
         triggerSource,
       );
       if (!validAppReminder) {
+        await controller.completeTaskExecution(
+          claim.logId,
+          claim.task.id,
+          claim.workspaceEpoch,
+          claim.scheduleRevision,
+          triggerSource,
+          executionKey,
+          'uncertain',
+          'Skipped due to closed application, cancelled event, or concurrent change.',
+          new Date(),
+        );
         return { executed: false, reason: 'stale_claim' };
       }
     }

@@ -375,7 +375,7 @@ export function DashboardApp() {
                 profileState.profile.drafts.find(
                   (d) => d.id === profileState.profile.activeDraftId,
                 ) ?? profileState.profile.drafts[0];
-              await createApplicationClient({
+              const res = await createApplicationClient({
                 jobId: job.id,
                 status: 'preparing',
                 source: 'job_radar',
@@ -384,6 +384,9 @@ export function DashboardApp() {
                   ? { resumeReference: activeDraft.resumeReference }
                   : {}),
               });
+              if (!res.ok) {
+                throw new Error(res.error);
+              }
               await trackerState.refresh();
               selectSection('applications');
             }}

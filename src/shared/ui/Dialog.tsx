@@ -19,27 +19,31 @@ export function Dialog({ open, onClose, title, description, children, footer }: 
 
   useEffect(() => {
     const el = dialogRef.current;
-    if (!el) return;
+    if (!open) {
+      return;
+    }
 
-    if (open) {
-      previousFocusRef.current =
-        document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      if (!el.open) {
-        if (typeof el.showModal === 'function') {
-          el.showModal();
-        } else {
-          el.setAttribute('open', '');
-        }
-      }
-    } else if (el.open) {
-      if (typeof el.close === 'function') {
-        el.close();
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (el && !el.open) {
+      if (typeof el.showModal === 'function') {
+        el.showModal();
       } else {
-        el.removeAttribute('open');
+        el.setAttribute('open', '');
+      }
+    }
+
+    return () => {
+      if (el?.open) {
+        if (typeof el.close === 'function') {
+          el.close();
+        } else {
+          el.removeAttribute('open');
+        }
       }
       previousFocusRef.current?.focus();
       previousFocusRef.current = null;
-    }
+    };
   }, [open]);
 
   useEffect(() => {
@@ -74,9 +78,9 @@ export function Dialog({ open, onClose, title, description, children, footer }: 
           onClose();
         }
       }}
-      className="m-auto w-full max-w-md rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-0 text-[var(--text-primary)] shadow-lg backdrop:bg-black/40"
+      className="m-auto flex max-h-[calc(100vh-2rem)] w-full max-w-md flex-col rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-0 text-[var(--text-primary)] shadow-lg backdrop:bg-black/40"
     >
-      <div className="flex items-start justify-between border-b border-[var(--border-default)] px-4 py-3">
+      <div className="flex shrink-0 items-start justify-between border-b border-[var(--border-default)] px-4 py-3">
         <div>
           <h2 id={titleId} className="text-sm font-semibold text-[var(--text-primary)]">
             {title}
@@ -91,9 +95,11 @@ export function Dialog({ open, onClose, title, description, children, footer }: 
           <X className="h-4 w-4" aria-hidden="true" />
         </IconButton>
       </div>
-      <div className="px-4 py-3 text-[13px] text-[var(--text-secondary)]">{children}</div>
+      <div className="overflow-y-auto px-4 py-3 text-[13px] text-[var(--text-secondary)]">
+        {children}
+      </div>
       {footer && (
-        <div className="flex items-center justify-end gap-2 border-t border-[var(--border-default)] bg-[var(--bg-subtle)] px-4 py-2.5">
+        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--border-default)] bg-[var(--bg-subtle)] px-4 py-2.5">
           {footer}
         </div>
       )}

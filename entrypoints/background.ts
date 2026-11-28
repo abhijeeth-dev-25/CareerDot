@@ -48,8 +48,18 @@ export default defineBackground(() => {
   browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const version = browser.runtime.getManifest().version;
     const baseUrl = browser.runtime.getURL('');
+    const msgType =
+      typeof message === 'object' && message !== null && 'type' in message
+        ? (message as { type?: unknown }).type
+        : undefined;
+    const bypassSchedulerInit =
+      msgType === 'PING' ||
+      msgType === 'STORAGE_IMPORT_BACKUP' ||
+      msgType === 'STORAGE_RESET_WORKSPACE';
 
-    void ensureSchedulerReady(controller)
+    const readyPromise = bypassSchedulerInit ? Promise.resolve() : ensureSchedulerReady(controller);
+
+    void readyPromise
       .then(() =>
         handleRuntimeMessage(
           message,
@@ -64,9 +74,13 @@ export default defineBackground(() => {
         sendResponse(response);
       })
       .catch((err: unknown) => {
+        console.error('[CareerDot] Background message failed:', err);
         sendResponse({
           ok: false,
-          error: err instanceof Error ? err.message : 'Unexpected background worker error.',
+          error:
+            err instanceof Error && err.name === 'CareerDotStorageError'
+              ? err.message
+              : 'Unexpected background worker error.',
         });
       });
 

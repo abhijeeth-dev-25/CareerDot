@@ -43,6 +43,7 @@ import {
 } from '@/src/shared/ui';
 import {
   ACTIVE_APPLICATION_STATUSES,
+  CLOSED_APPLICATION_STATUSES,
   computeApplicationStats,
   exportApplicationsCsv,
 } from './stats';
@@ -119,6 +120,7 @@ export function ApplicationsSection({
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; message: string } | null>(
     null,
   );
+  const [modalError, setModalError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   // Filters & selection
@@ -259,15 +261,12 @@ export function ApplicationsSection({
     if (newAppMode === 'external') {
       if (!extTitle.trim() || !extCompany.trim() || !extUrl.trim()) {
         setBusy(false);
-        setFeedback({ kind: 'error', message: 'Role title, company, and URL are required.' });
+        setModalError('Role title, company, and URL are required.');
         return;
       }
       if (!SafeHttpUrlSchema.safeParse(extUrl.trim()).success) {
         setBusy(false);
-        setFeedback({
-          kind: 'error',
-          message: 'Enter a valid http: or https: URL without embedded credentials.',
-        });
+        setModalError('Enter a valid http: or https: URL without embedded credentials.');
         return;
       }
       const jobRes = await createJobOpportunityClient({
@@ -278,13 +277,13 @@ export function ApplicationsSection({
       });
       if (!jobRes.ok) {
         setBusy(false);
-        setFeedback({ kind: 'error', message: jobRes.error });
+        setModalError(jobRes.error);
         return;
       }
       const createdJob = jobRes.data.jobs.at(-1);
       if (!createdJob) {
         setBusy(false);
-        setFeedback({ kind: 'error', message: 'Unable to locate created job record.' });
+        setModalError('Unable to locate created job record.');
         return;
       }
       targetJobId = createdJob.id;
@@ -294,10 +293,7 @@ export function ApplicationsSection({
 
     if (!targetJobId) {
       setBusy(false);
-      setFeedback({
-        kind: 'error',
-        message: 'Select a Job Radar opportunity or record an external role.',
-      });
+      setModalError('Select a Job Radar opportunity or record an external role.');
       return;
     }
 
@@ -312,9 +308,10 @@ export function ApplicationsSection({
     setBusy(false);
 
     if (!res.ok) {
-      setFeedback({ kind: 'error', message: res.error });
+      setModalError(res.error);
       return;
     }
+    setModalError(null);
     setNewAppOpen(false);
     setExtTitle('');
     setExtCompany('');
@@ -328,19 +325,16 @@ export function ApplicationsSection({
   const handleAddEvent = async () => {
     if (!selectedApp) return;
     if (!evTitle.trim() || !evDateTime.trim()) {
-      setFeedback({ kind: 'error', message: 'Event title and date/time are required.' });
+      setModalError('Event title and date/time are required.');
       return;
     }
     const parsedDate = new Date(evDateTime);
     if (Number.isNaN(parsedDate.getTime())) {
-      setFeedback({ kind: 'error', message: 'Enter a valid event date and time.' });
+      setModalError('Enter a valid event date and time.');
       return;
     }
     if (evMeetingUrl.trim() && !SafeHttpUrlSchema.safeParse(evMeetingUrl.trim()).success) {
-      setFeedback({
-        kind: 'error',
-        message: 'Meeting URL must be a valid http: or https: URL without credentials.',
-      });
+      setModalError('Meeting URL must be a valid http: or https: URL without credentials.');
       return;
     }
 
@@ -357,16 +351,20 @@ export function ApplicationsSection({
     });
     setBusy(false);
     if (!res.ok) {
-      setFeedback({ kind: 'error', message: res.error });
+      setModalError(res.error);
       return;
     }
+    setModalError(null);
     setEventModalOpen(false);
     setEvTitle('');
     setEvDateTime('');
     setEvMeetingUrl('');
     setEvLocation('');
     setEvNotes('');
-    setFeedback({ kind: 'success', message: 'Recorded event and local reminder.' });
+    setFeedback({
+      kind: 'success',
+      message: evCreateReminder ? 'Recorded event and local reminder.' : 'Recorded event.',
+    });
     await onChanged();
   };
 
@@ -377,7 +375,9 @@ export function ApplicationsSection({
     const a = document.createElement('a');
     a.href = url;
     a.download = `careerdot-applications-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
     a.click();
+    a.remove();
     URL.revokeObjectURL(url);
     setFeedback({ kind: 'success', message: 'Exported applications CSV.' });
   };
@@ -682,6 +682,13 @@ export function ApplicationsSection({
                   placeholder="e.g., Resume_2026_v3.pdf"
                 />
               </div>
+              {CLOSED_APPLICATION_STATUSES.has(editForm.status) && (
+                <p className="rounded border border-[var(--border-default)] bg-[var(--bg-subtle)] px-2.5 py-1.5 text-[11px] text-[var(--text-secondary)]">
+                  <strong>{STATUS_LABELS[editForm.status]}</strong> is a closed status. Saving a
+                  closed status automatically cancels upcoming interview/follow-up events and
+                  disables their linked reminders.
+                </p>
+              )}
 
               <div className="space-y-1">
                 <label
@@ -710,8 +717,10 @@ export function ApplicationsSection({
                   <Button
                     size="sm"
                     variant="secondary"
+                    disabled={CLOSED_APPLICATION_STATUSES.has(selectedApp.status)}
                     leftIcon={<CalendarPlus className="h-3 w-3" aria-hidden="true" />}
                     onClick={() => {
+                      setModalError(null);
                       setEventModalOpen(true);
                     }}
                   >
@@ -752,7 +761,13 @@ export function ApplicationsSection({
                                     applicationId: selectedApp.id,
                                     eventId: ev.id,
                                     status: 'completed',
-                                  }).then(() => onChanged());
+                                  }).then(async (res) => {
+                                    if (!res.ok) {
+                                      setFeedback({ kind: 'error', message: res.error });
+                                      return;
+                                    }
+                                    await onChanged();
+                                  });
                                 }}
                               >
                                 <Check className="h-3.5 w-3.5" aria-hidden="true" />
@@ -765,7 +780,13 @@ export function ApplicationsSection({
                                     applicationId: selectedApp.id,
                                     eventId: ev.id,
                                     status: 'cancelled',
-                                  }).then(() => onChanged());
+                                  }).then(async (res) => {
+                                    if (!res.ok) {
+                                      setFeedback({ kind: 'error', message: res.error });
+                                      return;
+                                    }
+                                    await onChanged();
+                                  });
                                 }}
                               >
                                 <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -851,6 +872,7 @@ export function ApplicationsSection({
       <Dialog
         open={newAppOpen}
         onClose={() => {
+          setModalError(null);
           setNewAppOpen(false);
         }}
         title="Track Application"
@@ -861,6 +883,7 @@ export function ApplicationsSection({
               variant="secondary"
               size="sm"
               onClick={() => {
+                setModalError(null);
                 setNewAppOpen(false);
               }}
             >
@@ -880,6 +903,11 @@ export function ApplicationsSection({
         }
       >
         <div className="space-y-3 text-xs">
+          {modalError && (
+            <div role="alert">
+              <StatusIndicator tone="danger" label={modalError} />
+            </div>
+          )}
           <SegmentedControl<'radar' | 'external'>
             label="Application source mode"
             value={newAppMode}
@@ -986,6 +1014,7 @@ export function ApplicationsSection({
       <Dialog
         open={eventModalOpen}
         onClose={() => {
+          setModalError(null);
           setEventModalOpen(false);
         }}
         title="Schedule Interview or Follow-up"
@@ -996,6 +1025,7 @@ export function ApplicationsSection({
               variant="secondary"
               size="sm"
               onClick={() => {
+                setModalError(null);
                 setEventModalOpen(false);
               }}
             >
@@ -1015,6 +1045,11 @@ export function ApplicationsSection({
         }
       >
         <div className="space-y-2.5 text-xs">
+          {modalError && (
+            <div role="alert">
+              <StatusIndicator tone="danger" label={modalError} />
+            </div>
+          )}
           <Select
             label="Event Type"
             value={evKind}

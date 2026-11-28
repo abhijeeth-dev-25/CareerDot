@@ -128,11 +128,19 @@ export function reconcileAlarms(
  */
 export function clearAllCareerDotAlarms(): Promise<void> {
   return enqueueAlarmOp(async () => {
-    const alarms = await browser.alarms.getAll();
-    for (const alarm of alarms) {
-      if (alarm.name.startsWith(CAREERDOT_ALARM_PREFIX)) {
-        await browser.alarms.clear(alarm.name);
+    try {
+      const alarms = await browser.alarms.getAll();
+      for (const alarm of alarms) {
+        if (alarm.name.startsWith(CAREERDOT_ALARM_PREFIX)) {
+          try {
+            await browser.alarms.clear(alarm.name);
+          } catch {
+            // Best-effort alarm cleanup after workspace reset.
+          }
+        }
       }
+    } catch {
+      // Best-effort alarm cleanup if Chrome alarms API is unavailable.
     }
   });
 }

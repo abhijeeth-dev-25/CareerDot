@@ -979,7 +979,15 @@ export function RadarSection({
                               size="sm"
                               variant="secondary"
                               onClick={() => {
-                                void onTrackApplication(selectedItem.job);
+                                void onTrackApplication(selectedItem.job).catch((err: unknown) => {
+                                  setFeedback({
+                                    kind: 'error',
+                                    message:
+                                      err instanceof Error
+                                        ? err.message
+                                        : 'Unable to track application.',
+                                  });
+                                });
                               }}
                             >
                               Track Application

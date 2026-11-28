@@ -3,6 +3,7 @@ import { CareerDotStorageError } from './errors';
 import { CAREERDOT_STORAGE_KEYS, STORAGE_KEYS } from './keys';
 import {
   MAX_EXECUTION_LOGS,
+  MAX_MAINTENANCE_SESSIONS,
   MAX_PROFILE_SNAPSHOTS,
   ProfileCollectionSchema,
   RadarCollectionSchema,
@@ -12,6 +13,7 @@ import {
   TrackerCollectionSchema,
   UserSettingsSchema,
   type ExecutionLog,
+  type MaintenanceSession,
   type ProfileSnapshot,
   type SchemaMeta,
   type UserSettings,
@@ -50,6 +52,36 @@ export function applyProfileSnapshotRetention(
     return [...snapshots];
   }
   return snapshots.slice(snapshots.length - maxEntries);
+}
+
+const ACTIVE_SESSION_STATUSES = new Set(['review_pending', 'ready_for_review', 'changes_prepared']);
+
+/**
+ * Retains at most `maxEntries` maintenance sessions while protecting active/pending sessions
+ * from silent eviction. Evicts oldest terminal sessions first.
+ */
+export function applyMaintenanceSessionRetention(
+  sessions: readonly MaintenanceSession[],
+  maxEntries: number = MAX_MAINTENANCE_SESSIONS,
+): MaintenanceSession[] {
+  if (sessions.length <= maxEntries) {
+    return [...sessions];
+  }
+
+  let excess = sessions.length - maxEntries;
+  const kept: MaintenanceSession[] = [];
+  for (const session of sessions) {
+    if (excess > 0 && !ACTIVE_SESSION_STATUSES.has(session.status)) {
+      excess -= 1;
+      continue;
+    }
+    kept.push(session);
+  }
+
+  if (kept.length <= maxEntries) {
+    return kept;
+  }
+  return kept.slice(kept.length - maxEntries);
 }
 
 export async function readValidatedMeta(adapter: StorageAdapter): Promise<SchemaMeta> {

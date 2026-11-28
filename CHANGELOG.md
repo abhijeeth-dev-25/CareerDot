@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Phase 05 — Naukri Profile Manager
+
+- Bumped storage schema to `schemaVersion: 3` with safe `v2 -> v3` migration (`src/shared/storage/migrations.ts`) and multi-version backup upgrade support (`v1`/`v2` -> `v3`).
+- Implemented multi-draft profile management (`max 20` drafts), truthful profile content editor with character counts and copy-to-clipboard actions, field-level snapshot diffing (`src/features/profile/diff.ts`), and local snapshot restoration (`src/features/profile/ProfilesSection.tsx`).
+- Added user-assisted maintenance sessions (`ready_for_review`, `review_pending`, `changes_prepared`, `confirmed_complete`, `no_changes_required`, `cancelled`, `failed`) integrated with scheduled `profile_review` executions (`src/features/scheduler/executor.ts`), deduplicated by `executionKey`.
+- Added optional manual visibility observations (`VisibilityObservation`) and allowlisted HTTPS Naukri navigation (`https://www.naukri.com/mnjuser/profile`) with zero additional manifest permissions.
+- Added 7 new unit, integration, security, and UI tests (95/95 tests passing across 20 files).
+
 ### Phase 04 — Reliable Scheduler and Automation Engine
 
 - Added `"alarms"` and `"notifications"` manifest permissions in `wxt.config.ts` (retaining `"storage"` and `minimum_chrome_version: "114"`).

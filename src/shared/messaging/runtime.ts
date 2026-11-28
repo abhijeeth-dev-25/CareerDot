@@ -7,12 +7,35 @@ import {
 } from '@/src/features/scheduler/executor';
 import {
   CareerDotStorageError,
+  MaintenanceSessionStatusSchema,
   NonEmptyIdSchema,
+  ProfileSnapshotSourceSchema,
   ScheduledTaskKindSchema,
   type StorageController,
   type StorageErrorCode,
 } from '@/src/shared/storage';
 import { ThemePreferenceSchema } from '@/src/shared/theme/theme';
+
+const ProfileDraftPayloadSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  headline: z.string().trim().min(1).max(250),
+  summary: z.string().trim().min(1).max(4000),
+  skills: z.array(z.string().trim().min(1).max(64)).max(50),
+  projectHighlights: z.array(z.string().trim().min(1).max(300)).max(15),
+  targetRoles: z.array(z.string().trim().min(1).max(100)).max(20),
+  preferredLocations: z.array(z.string().trim().min(1).max(100)).max(20),
+  experienceYears: z.number().min(0).max(60),
+  resumeReference: z.string().trim().min(1).max(200).optional(),
+});
+
+const VisibilityObservationPayloadSchema = z.object({
+  observedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  periodLabel: z.string().trim().min(1).max(60),
+  searchAppearances: z.number().int().min(0).max(1_000_000).optional(),
+  profileViews: z.number().int().min(0).max(1_000_000).optional(),
+  recruiterContacts: z.number().int().min(0).max(1_000_000).optional(),
+  note: z.string().trim().min(1).max(500).optional(),
+});
 
 const SchedulePayloadSchema = z.object({
   name: z.string().trim().min(1).max(120),
@@ -72,6 +95,60 @@ export const RuntimeRequestSchema = z.discriminatedUnion('type', [
     payload: z.object({ taskId: NonEmptyIdSchema }),
   }),
   z.object({ type: z.literal('SCHEDULER_RECONCILE') }),
+  z.object({ type: z.literal('PROFILE_GET_STATE') }),
+  z.object({
+    type: z.literal('PROFILE_CREATE_DRAFT'),
+    payload: ProfileDraftPayloadSchema,
+  }),
+  z.object({
+    type: z.literal('PROFILE_UPDATE_DRAFT'),
+    payload: ProfileDraftPayloadSchema.extend({ id: NonEmptyIdSchema }),
+  }),
+  z.object({
+    type: z.literal('PROFILE_DUPLICATE_DRAFT'),
+    payload: z.object({ draftId: NonEmptyIdSchema }),
+  }),
+  z.object({
+    type: z.literal('PROFILE_DELETE_DRAFT'),
+    payload: z.object({ draftId: NonEmptyIdSchema }),
+  }),
+  z.object({
+    type: z.literal('PROFILE_SELECT_DRAFT'),
+    payload: z.object({ draftId: NonEmptyIdSchema }),
+  }),
+  z.object({
+    type: z.literal('PROFILE_CREATE_SNAPSHOT'),
+    payload: z.object({
+      draftId: NonEmptyIdSchema,
+      source: ProfileSnapshotSourceSchema.optional(),
+      note: z.string().trim().min(1).max(500).optional(),
+    }),
+  }),
+  z.object({
+    type: z.literal('PROFILE_RESTORE_SNAPSHOT'),
+    payload: z.object({ snapshotId: NonEmptyIdSchema }),
+  }),
+  z.object({
+    type: z.literal('PROFILE_START_SESSION'),
+    payload: z
+      .object({
+        draftId: NonEmptyIdSchema.optional(),
+      })
+      .optional(),
+  }),
+  z.object({
+    type: z.literal('PROFILE_UPDATE_SESSION'),
+    payload: z.object({
+      sessionId: NonEmptyIdSchema,
+      status: MaintenanceSessionStatusSchema,
+      confirmedFields: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
+      note: z.string().trim().min(1).max(500).optional(),
+    }),
+  }),
+  z.object({
+    type: z.literal('PROFILE_ADD_OBSERVATION'),
+    payload: VisibilityObservationPayloadSchema,
+  }),
 ]);
 
 export type RuntimeRequest = z.infer<typeof RuntimeRequestSchema>;
@@ -110,7 +187,12 @@ export function isAuthorizedRuntimeSender(
     return false;
   }
 
-  if (messageType && (messageType.startsWith('STORAGE_') || messageType.startsWith('SCHEDULER_'))) {
+  if (
+    messageType &&
+    (messageType.startsWith('STORAGE_') ||
+      messageType.startsWith('SCHEDULER_') ||
+      messageType.startsWith('PROFILE_'))
+  ) {
     if (!sender.url) {
       return false;
     }
@@ -257,6 +339,66 @@ export async function handleRuntimeMessage(
         await recoverAndReconcileScheduler(controller, now);
         const state = await controller.getSchedulerState(now);
         return { ok: true, data: state };
+      }
+      case 'PROFILE_GET_STATE': {
+        const profile = await controller.getProfileState(now);
+        return { ok: true, data: profile };
+      }
+      case 'PROFILE_CREATE_DRAFT': {
+        const res = await controller.createProfileDraft(request.payload, now);
+        return { ok: true, data: res.profile };
+      }
+      case 'PROFILE_UPDATE_DRAFT': {
+        const res = await controller.updateProfileDraft(request.payload, now);
+        return { ok: true, data: res.profile };
+      }
+      case 'PROFILE_DUPLICATE_DRAFT': {
+        const res = await controller.duplicateProfileDraft(request.payload.draftId, now);
+        return { ok: true, data: res.profile };
+      }
+      case 'PROFILE_DELETE_DRAFT': {
+        const profile = await controller.deleteProfileDraft(request.payload.draftId, now);
+        return { ok: true, data: profile };
+      }
+      case 'PROFILE_SELECT_DRAFT': {
+        const profile = await controller.selectActiveProfileDraft(request.payload.draftId, now);
+        return { ok: true, data: profile };
+      }
+      case 'PROFILE_CREATE_SNAPSHOT': {
+        const res = await controller.createProfileSnapshot(
+          request.payload.draftId,
+          request.payload.source ?? 'manual',
+          request.payload.note,
+          now,
+        );
+        return { ok: true, data: res.profile };
+      }
+      case 'PROFILE_RESTORE_SNAPSHOT': {
+        const res = await controller.restoreSnapshotToDraft(request.payload.snapshotId, now);
+        return { ok: true, data: res.profile };
+      }
+      case 'PROFILE_START_SESSION': {
+        const res = await controller.startMaintenanceSession(
+          request.payload?.draftId,
+          'manual',
+          undefined,
+          now,
+        );
+        return { ok: true, data: res.profile };
+      }
+      case 'PROFILE_UPDATE_SESSION': {
+        const res = await controller.updateMaintenanceSession(
+          request.payload.sessionId,
+          request.payload.status,
+          request.payload.confirmedFields ?? [],
+          request.payload.note,
+          now,
+        );
+        return { ok: true, data: res.profile };
+      }
+      case 'PROFILE_ADD_OBSERVATION': {
+        const res = await controller.addVisibilityObservation(request.payload, now);
+        return { ok: true, data: res.profile };
       }
     }
   } catch (err) {

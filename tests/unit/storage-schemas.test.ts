@@ -77,11 +77,15 @@ describe('storage schemas and validation', () => {
     expect(
       ProfileDraftSchema.safeParse({
         id: 'draft-1',
+        name: 'Staff Frontend',
         headline: 'Staff TypeScript Engineer | React & Chrome Extensions',
         summary: 'Building local-first developer productivity tools.',
         skills: ['TypeScript', 'React'],
+        projectHighlights: ['Built CareerDot'],
         targetRoles: ['Staff Frontend Engineer'],
+        preferredLocations: ['Remote'],
         experienceYears: 7,
+        createdAt: NOW,
         updatedAt: NOW,
       }).success,
     ).toBe(true);

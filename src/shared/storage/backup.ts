@@ -85,37 +85,41 @@ export function parseAndPreviewBackup(rawJson: string): ParsedBackupResult {
   }
 
   let candidate: unknown = decoded;
+  const rawVersion = record['schemaVersion'];
   if (
-    record['schemaVersion'] === 1 &&
+    typeof rawVersion === 'number' &&
+    rawVersion >= 1 &&
+    rawVersion < CURRENT_SCHEMA_VERSION &&
     typeof record['data'] === 'object' &&
     record['data'] !== null &&
     !Array.isArray(record['data'])
   ) {
     const rawData = record['data'] as Record<string, unknown>;
-    const step = SCHEMA_MIGRATIONS[1];
-    if (step) {
-      const migratedState = step(
-        {
-          [STORAGE_KEYS.SETTINGS]: rawData['settings'],
-          [STORAGE_KEYS.PROFILE]: rawData['profile'],
-          [STORAGE_KEYS.RADAR]: rawData['radar'],
-          [STORAGE_KEYS.SCHEDULER]: rawData['scheduler'],
-          [STORAGE_KEYS.TRACKER]: rawData['tracker'],
-        },
-        new Date(),
-      );
-      candidate = {
-        ...record,
-        schemaVersion: CURRENT_SCHEMA_VERSION,
-        data: {
-          settings: migratedState[STORAGE_KEYS.SETTINGS],
-          profile: migratedState[STORAGE_KEYS.PROFILE],
-          radar: migratedState[STORAGE_KEYS.RADAR],
-          scheduler: migratedState[STORAGE_KEYS.SCHEDULER],
-          tracker: migratedState[STORAGE_KEYS.TRACKER],
-        },
-      };
+    let state: Record<string, unknown> = {
+      [STORAGE_KEYS.SETTINGS]: rawData['settings'],
+      [STORAGE_KEYS.PROFILE]: rawData['profile'],
+      [STORAGE_KEYS.RADAR]: rawData['radar'],
+      [STORAGE_KEYS.SCHEDULER]: rawData['scheduler'],
+      [STORAGE_KEYS.TRACKER]: rawData['tracker'],
+    };
+    const now = new Date();
+    for (let v = rawVersion; v < CURRENT_SCHEMA_VERSION; v += 1) {
+      const step = SCHEMA_MIGRATIONS[v];
+      if (step) {
+        state = step(state, now);
+      }
     }
+    candidate = {
+      ...record,
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      data: {
+        settings: state[STORAGE_KEYS.SETTINGS],
+        profile: state[STORAGE_KEYS.PROFILE],
+        radar: state[STORAGE_KEYS.RADAR],
+        scheduler: state[STORAGE_KEYS.SCHEDULER],
+        tracker: state[STORAGE_KEYS.TRACKER],
+      },
+    };
   }
 
   const parsed = CareerDotBackupV1Schema.safeParse(candidate);
@@ -138,7 +142,7 @@ export function parseAndPreviewBackup(rawJson: string): ParsedBackupResult {
       exportedAt,
       schemaVersion,
       theme: data.settings.theme,
-      hasProfileDraft: data.profile.draft !== null,
+      hasProfileDraft: data.profile.drafts.length > 0,
       profileSnapshots: data.profile.snapshots.length,
       savedSearches: data.radar.savedSearches.length,
       jobs: data.radar.jobs.length,

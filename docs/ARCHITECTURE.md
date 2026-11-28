@@ -75,14 +75,14 @@ type RuntimeRequest =
 
 All state is stored in `chrome.storage.local` under a versioned root key or namespaced keys with a `schemaVersion: 1` manifest:
 
-| Entity          | Key / Collection    | Purpose                                                                                        |
-| :-------------- | :------------------ | :--------------------------------------------------------------------------------------------- |
-| `SchemaMeta`    | `careerd_meta`      | `schemaVersion`, `installedAt`, `lastMigratedAt`                                               |
-| `AppSettings`   | `careerd_settings`  | Theme (`light`/`dark`/`system`), grace window, notification prefs, verified platform flags     |
-| `ProfileData`   | `careerd_profile`   | Base profile fields (skills, target roles, experience), `HeadlineDraft[]`, `ProfileSnapshot[]` |
-| `RadarData`     | `careerd_radar`     | `SavedSearch[]`, `JobOpportunity[]` (with `MatchExplanation` & `fingerprint`)                  |
-| `SchedulerData` | `careerd_scheduler` | `ScheduleRule[]`, `ExecutionLog[]` (bounded, e.g. last 200 entries)                            |
-| `TrackerData`   | `careerd_tracker`   | `ApplicationRecord[]` (status, followUpDate, notes, statusHistory)                             |
+| Entity          | Key / Collection    | Purpose                                                                                                                                                                              |
+| :-------------- | :------------------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SchemaMeta`    | `careerd_meta`      | `schemaVersion`, `installedAt`, `lastMigratedAt`                                                                                                                                     |
+| `AppSettings`   | `careerd_settings`  | Theme (`light`/`dark`/`system`), grace window, notification prefs, verified platform flags                                                                                           |
+| `ProfileData`   | `careerd_profile`   | Multiple named `ProfileDraft[]` (`max 20`), `activeDraftId`, `ProfileSnapshot[]` (`max 50`), `MaintenanceSession[]`, manual `VisibilityObservation[]`, `lastConfirmedRemoteUpdateAt` |
+| `RadarData`     | `careerd_radar`     | `SavedSearch[]`, `JobOpportunity[]` (with `MatchExplanation` & `fingerprint`)                                                                                                        |
+| `SchedulerData` | `careerd_scheduler` | `ScheduleRule[]`, `ExecutionLog[]` (bounded, e.g. last 200 entries)                                                                                                                  |
+| `TrackerData`   | `careerd_tracker`   | `ApplicationRecord[]` (status, followUpDate, notes, statusHistory)                                                                                                                   |
 
 ### Storage Quota, Retention & Migrations
 

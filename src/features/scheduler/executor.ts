@@ -83,6 +83,23 @@ export async function executeTaskOccurrence(
   let message: string | undefined;
 
   try {
+    if (claim.task.kind === 'profile_review') {
+      const sessionResult = await controller.startMaintenanceSession(
+        undefined,
+        triggerSource,
+        executionKey,
+        now,
+        {
+          taskId: claim.task.id,
+          workspaceEpoch: claim.workspaceEpoch,
+          scheduleRevision: claim.scheduleRevision,
+        },
+      );
+      if (sessionResult.skippedReason === 'stale_claim') {
+        return { executed: false, reason: 'stale_claim' };
+      }
+    }
+
     const handler = TASK_HANDLERS[claim.task.kind];
     const payload = await handler(claim.task);
 

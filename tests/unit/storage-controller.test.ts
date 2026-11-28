@@ -85,7 +85,13 @@ describe('StorageController & Migrations', () => {
         naukriIntegrationEnabled: false,
         updatedAt: NOW.toISOString(),
       },
-      [STORAGE_KEYS.PROFILE]: { draft: null, snapshots: [] },
+      [STORAGE_KEYS.PROFILE]: {
+        drafts: [],
+        activeDraftId: null,
+        snapshots: [],
+        sessions: [],
+        observations: [],
+      },
       [STORAGE_KEYS.RADAR]: { savedSearches: [], jobs: [] },
       [STORAGE_KEYS.SCHEDULER]: { tasks: [], logs: [], completedKeys: [] },
       [STORAGE_KEYS.TRACKER]: { applications: [] },
@@ -138,7 +144,13 @@ describe('StorageController & Migrations', () => {
     await adapter.set({
       [STORAGE_KEYS.META]: { schemaVersion: 1, installedAt: NOW.toISOString() },
       [STORAGE_KEYS.SETTINGS]: originalSettings,
-      [STORAGE_KEYS.PROFILE]: { draft: null, snapshots: [] },
+      [STORAGE_KEYS.PROFILE]: {
+        drafts: [],
+        activeDraftId: null,
+        snapshots: [],
+        sessions: [],
+        observations: [],
+      },
       [STORAGE_KEYS.RADAR]: { savedSearches: [], jobs: [] },
       [STORAGE_KEYS.SCHEDULER]: { tasks: [], logs: [], completedKeys: [] },
       [STORAGE_KEYS.TRACKER]: { applications: [] },
@@ -248,12 +260,22 @@ describe('StorageController & Migrations', () => {
       headline: `Headline ${String(i)}`,
       summary: 'Summary text',
       skills: ['TypeScript'],
+      projectHighlights: [],
       targetRoles: ['Frontend Engineer'],
+      preferredLocations: [],
       experienceYears: 5,
       source: 'manual' as const,
       createdAt: NOW.toISOString(),
     }));
-    await adapter.set({ [STORAGE_KEYS.PROFILE]: { draft: null, snapshots: seededSnapshots } });
+    await adapter.set({
+      [STORAGE_KEYS.PROFILE]: {
+        drafts: [],
+        activeDraftId: null,
+        snapshots: seededSnapshots,
+        sessions: [],
+        observations: [],
+      },
+    });
 
     await controller.addProfileSnapshot(
       {
@@ -261,7 +283,9 @@ describe('StorageController & Migrations', () => {
         headline: 'Newest Headline',
         summary: 'Summary text',
         skills: ['TypeScript'],
+        projectHighlights: [],
         targetRoles: ['Frontend Engineer'],
+        preferredLocations: [],
         experienceYears: 5,
         source: 'manual',
         createdAt: NOW.toISOString(),

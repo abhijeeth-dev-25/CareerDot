@@ -17,15 +17,20 @@ describe('Phase 03 final prerequisites', () => {
 
     // Seed substantial valid profile & radar records
     const exported = await controller.exportBackup(NOW);
-    exported.data.profile.draft = {
+    exported.data.profile.drafts.push({
       id: 'draft-1',
+      name: 'Staff Profile',
       headline: 'Staff Engineer | Distributed Systems & Chrome Extensions',
       summary: 'A'.repeat(3500),
       skills: Array.from({ length: 40 }, (_, i) => `Skill-${String(i)}`),
+      projectHighlights: [],
       targetRoles: ['Staff Engineer', 'Principal Frontend Engineer'],
+      preferredLocations: ['Remote'],
       experienceYears: 9,
+      createdAt: NOW.toISOString(),
       updatedAt: NOW.toISOString(),
-    };
+    });
+    exported.data.profile.activeDraftId = 'draft-1';
 
     const prettyJson = JSON.stringify(exported, null, 2);
     const result = await controller.importBackup(prettyJson, NOW);
@@ -44,7 +49,13 @@ describe('Phase 03 final prerequisites', () => {
         naukriIntegrationEnabled: false,
         updatedAt: NOW.toISOString(),
       },
-      [STORAGE_KEYS.PROFILE]: { draft: null, snapshots: [] },
+      [STORAGE_KEYS.PROFILE]: {
+        drafts: [],
+        activeDraftId: null,
+        snapshots: [],
+        sessions: [],
+        observations: [],
+      },
       [STORAGE_KEYS.RADAR]: { savedSearches: [], jobs: [] },
       [STORAGE_KEYS.SCHEDULER]: { tasks: [], logs: [], completedKeys: [] },
       [STORAGE_KEYS.TRACKER]: { applications: [] },

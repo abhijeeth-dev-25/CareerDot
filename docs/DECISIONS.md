@@ -83,3 +83,16 @@
 - **Context**: Fixed 24-hour `chrome.alarms` `periodInMinutes` intervals drift across DST transitions, weekday masks, and device sleep, and holding the storage mutation lock during `chrome.notifications.create` risks deadlocks or blocking concurrent UI edits.
 - **Decision**: Compute each enabled task's next local occurrence via pure `computeNextOccurrence()` and schedule a one-shot `chrome.alarms.create(name, { when })` alarm, re-reconciling on every alarm fire, task edit, startup, import, and reset. Split execution into `claimTaskExecution` (locked) -> `TASK_HANDLERS` + `sendReminderNotification` (unlocked) -> `completeTaskExecution` (locked with `createdAt` reset/import guard), and store `completedKeys` (max 500) separately from the 200-entry UI `logs`.
 - **Consequences**: DST-aware local scheduling, zero nested queue deadlocks, and duplicate prevention even after `ExecutionLog` FIFO pruning.
+
+## ADR-013: User-Assisted Naukri Profile Manager Without Host Permissions (Phase 05)
+
+- **Status**: Accepted
+- **Official Sources**:
+  - Naukri.com Terms and Conditions (Info Edge (India) Ltd.): `https://www.naukri.com/termsconditions`
+  - Naukri.com Privacy Policy (Info Edge (India) Ltd.): `https://www.naukri.com/privacypolicy`
+  - Naukri.com User Profile Destination: `https://www.naukri.com/mnjuser/profile`
+- **Permission Assessment**:
+  - **Explicitly Prohibited**: Automated scraping, crawling, or data extraction via spiders, crawlers, robots, scrapers, or HTML parsers; bypassing technological access controls (`robots.txt`, CAPTCHAs, rate-limiting, IP blocks); interfering with site infrastructure or imposing disproportionate load; framing/mirroring; and unauthorized access to systems or accounts.
+  - **Unverified Authorization**: Unattended or programmatic profile updates via third-party browser extensions (even within an authenticated user session) or undocumented/private Naukri endpoints without explicit written authorization or an official partner/OAuth API from Info Edge (India) Ltd.
+- **Decision**: Implement a user-assisted local Profile Manager (`schemaVersion: 3`) with multiple named drafts, frozen session `preparedDraft` snapshots, field-level diffing, copy-to-clipboard actions, strict allowlisted HTTPS navigation (`https://www.naukri.com/mnjuser/profile` rejecting credentials, unexpected ports, and redirect parameters), explicit user confirmation of actual updated fields, consolidated `profile_review` maintenance sessions, and optional manual visibility observations—requiring zero host permissions. Never implement anti-bot evasion or unattended remote profile updates unless an official authorized integration method is established.
+- **Consequences**: Zero extension permission expansion, full ToS compliance, and honest separation between local drafts and user-confirmed Naukri updates.

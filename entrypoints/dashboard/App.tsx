@@ -13,6 +13,8 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
+import { ProfilesSection } from '@/src/features/profile/ProfilesSection';
+import { useProfileState } from '@/src/features/profile/useProfileState';
 import { ActivitySection } from '@/src/features/scheduler/ActivitySection';
 import { SchedulerSection } from '@/src/features/scheduler/SchedulerSection';
 import { TASK_KIND_LABELS, formatLocalDateTime } from '@/src/features/scheduler/recurrence';
@@ -68,6 +70,7 @@ export function DashboardApp() {
   const [workerState, setWorkerState] = useState<WorkerState>({ status: 'loading' });
   const [privacyDialogOpen, setPrivacyDialogOpen] = useState(false);
   const schedulerState = useSchedulerState();
+  const profileState = useProfileState();
   const upcomingReminders = getUpcomingReminders(schedulerState.tasks);
 
   const selectSection = useCallback((section: DashboardSection) => {
@@ -309,10 +312,14 @@ export function DashboardApp() {
 
       case 'profiles':
         return (
-          <EmptyState
-            icon={<FileText className="h-4 w-4" aria-hidden="true" />}
-            title="No profile snapshots yet"
-            description="Profile Manager will let you review your Naukri profile, craft truthful headline drafts, and maintain versioned local snapshots."
+          <ProfilesSection
+            loading={profileState.loading}
+            profile={profileState.profile}
+            tasks={schedulerState.tasks}
+            onChanged={profileState.refresh}
+            onOpenScheduler={() => {
+              selectSection('scheduler');
+            }}
           />
         );
 

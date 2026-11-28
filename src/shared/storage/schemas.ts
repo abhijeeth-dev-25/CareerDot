@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ThemePreferenceSchema } from '@/src/shared/theme/theme';
 
-export const CURRENT_SCHEMA_VERSION = 2 as const;
+export const CURRENT_SCHEMA_VERSION = 3 as const;
 export const BACKUP_FORMAT_ID = 'careerdot-backup' as const;
 
 /** Chrome 114+ chrome.storage.local quota (10 MB). */
@@ -66,32 +66,110 @@ export const UserSettingsSchema = z.object({
 });
 export type UserSettings = z.infer<typeof UserSettingsSchema>;
 
+export const MAX_PROFILE_DRAFTS = 20;
+export const MAX_MAINTENANCE_SESSIONS = 100;
+export const MAX_VISIBILITY_OBSERVATIONS = 100;
+
 export const ProfileDraftSchema = z.object({
   id: NonEmptyIdSchema,
+  name: z.string().trim().min(1).max(80),
   headline: z.string().trim().min(1).max(250),
   summary: z.string().trim().min(1).max(4000),
   skills: z.array(SkillItemSchema).max(50),
+  projectHighlights: z.array(z.string().trim().min(1).max(300)).max(15),
   targetRoles: z.array(NonEmptyLabelSchema).max(20),
+  preferredLocations: z.array(NonEmptyLabelSchema).max(20),
   experienceYears: z.number().min(0).max(60),
+  resumeReference: z.string().trim().min(1).max(200).optional(),
+  createdAt: IsoTimestampSchema,
   updatedAt: IsoTimestampSchema,
 });
 export type ProfileDraft = z.infer<typeof ProfileDraftSchema>;
 
-export const ProfileSnapshotSourceSchema = z.enum(['manual', 'naukri']);
+export const ProfileSnapshotSourceSchema = z.enum(['manual', 'naukri_confirmed', 'restored']);
 export type ProfileSnapshotSource = z.infer<typeof ProfileSnapshotSourceSchema>;
 
 export const ProfileSnapshotSchema = z.object({
   id: NonEmptyIdSchema,
-  headline: z.string().trim().min(1).max(250),
-  summary: z.string().trim().min(1).max(4000),
-  skills: z.array(SkillItemSchema).max(50),
-  targetRoles: z.array(NonEmptyLabelSchema).max(20),
-  experienceYears: z.number().min(0).max(60),
+  draftId: NonEmptyIdSchema.optional(),
+  draftName: z.string().trim().min(1).max(80).optional(),
+  headline: z.string().trim().min(1).max(250).optional(),
+  summary: z.string().trim().min(1).max(4000).optional(),
+  skills: z.array(SkillItemSchema).max(50).optional(),
+  projectHighlights: z.array(z.string().trim().min(1).max(300)).max(15).optional(),
+  targetRoles: z.array(NonEmptyLabelSchema).max(20).optional(),
+  preferredLocations: z.array(NonEmptyLabelSchema).max(20).optional(),
+  experienceYears: z.number().min(0).max(60).optional(),
+  resumeReference: z.string().trim().min(1).max(200).optional(),
   source: ProfileSnapshotSourceSchema,
+  changedFields: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
   note: OptionalNoteSchema,
   createdAt: IsoTimestampSchema,
 });
 export type ProfileSnapshot = z.infer<typeof ProfileSnapshotSchema>;
+
+export const MaintenanceSessionStatusSchema = z.enum([
+  'ready_for_review',
+  'review_pending',
+  'changes_prepared',
+  'confirmed_complete',
+  'no_changes_required',
+  'cancelled',
+  'failed',
+]);
+export type MaintenanceSessionStatus = z.infer<typeof MaintenanceSessionStatusSchema>;
+
+export const ProfileFieldKeySchema = z.enum([
+  'headline',
+  'summary',
+  'skills',
+  'projectHighlights',
+  'targetRoles',
+  'preferredLocations',
+  'experienceYears',
+  'resumeReference',
+]);
+export type ProfileFieldKey = z.infer<typeof ProfileFieldKeySchema>;
+
+export const PreparedProfileDraftSchema = z.object({
+  headline: z.string().trim().min(1).max(250),
+  summary: z.string().trim().min(1).max(4000),
+  skills: z.array(SkillItemSchema).max(50),
+  projectHighlights: z.array(z.string().trim().min(1).max(300)).max(15),
+  targetRoles: z.array(NonEmptyLabelSchema).max(20),
+  preferredLocations: z.array(NonEmptyLabelSchema).max(20),
+  experienceYears: z.number().min(0).max(60),
+  resumeReference: z.string().trim().min(1).max(200).optional(),
+});
+export type PreparedProfileDraft = z.infer<typeof PreparedProfileDraftSchema>;
+
+export const MaintenanceSessionSchema = z.object({
+  id: NonEmptyIdSchema,
+  draftId: NonEmptyIdSchema.optional(),
+  draftName: z.string().trim().min(1).max(80).optional(),
+  preparedDraft: PreparedProfileDraftSchema.optional(),
+  executionKey: z.string().trim().min(1).max(180).optional(),
+  triggerSource: z.enum(['scheduled', 'manual', 'recovery']),
+  status: MaintenanceSessionStatusSchema,
+  confirmedFields: z.array(z.string().trim().min(1).max(64)).max(20),
+  note: OptionalNoteSchema,
+  createdAt: IsoTimestampSchema,
+  updatedAt: IsoTimestampSchema,
+  completedAt: IsoTimestampSchema.optional(),
+});
+export type MaintenanceSession = z.infer<typeof MaintenanceSessionSchema>;
+
+export const VisibilityObservationSchema = z.object({
+  id: NonEmptyIdSchema,
+  observedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected YYYY-MM-DD date.'),
+  periodLabel: z.string().trim().min(1).max(60),
+  searchAppearances: z.number().int().min(0).max(1_000_000).optional(),
+  profileViews: z.number().int().min(0).max(1_000_000).optional(),
+  recruiterContacts: z.number().int().min(0).max(1_000_000).optional(),
+  note: OptionalNoteSchema,
+  createdAt: IsoTimestampSchema,
+});
+export type VisibilityObservation = z.infer<typeof VisibilityObservationSchema>;
 
 function hasUniqueIds(items: readonly { id: string }[]): boolean {
   const seen = new Set<string>();
@@ -106,12 +184,29 @@ function hasUniqueIds(items: readonly { id: string }[]): boolean {
 
 export const ProfileCollectionSchema = z
   .object({
-    draft: ProfileDraftSchema.nullable(),
+    drafts: z.array(ProfileDraftSchema).max(MAX_PROFILE_DRAFTS),
+    activeDraftId: NonEmptyIdSchema.nullable(),
     snapshots: z.array(ProfileSnapshotSchema).max(MAX_PROFILE_SNAPSHOTS),
+    sessions: z.array(MaintenanceSessionSchema).max(MAX_MAINTENANCE_SESSIONS),
+    observations: z.array(VisibilityObservationSchema).max(MAX_VISIBILITY_OBSERVATIONS),
+    lastConfirmedRemoteUpdateAt: IsoTimestampSchema.optional(),
+  })
+  .refine((val) => hasUniqueIds(val.drafts), {
+    error: 'Profile drafts must have unique identifiers.',
   })
   .refine((val) => hasUniqueIds(val.snapshots), {
     error: 'Profile snapshots must have unique identifiers.',
-  });
+  })
+  .refine((val) => hasUniqueIds(val.sessions), {
+    error: 'Maintenance sessions must have unique identifiers.',
+  })
+  .refine((val) => hasUniqueIds(val.observations), {
+    error: 'Visibility observations must have unique identifiers.',
+  })
+  .refine(
+    (val) => val.activeDraftId === null || val.drafts.some((d) => d.id === val.activeDraftId),
+    { error: 'activeDraftId must reference an existing profile draft.' },
+  );
 export type ProfileCollection = z.infer<typeof ProfileCollectionSchema>;
 
 export const ScheduledTaskKindSchema = z.enum([
@@ -335,8 +430,11 @@ export function createDefaultWorkspaceData(
       updatedAt: iso,
     },
     profile: {
-      draft: null,
+      drafts: [],
+      activeDraftId: null,
       snapshots: [],
+      sessions: [],
+      observations: [],
     },
     radar: {
       savedSearches: [],

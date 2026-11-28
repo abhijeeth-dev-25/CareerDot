@@ -66,6 +66,59 @@ export const SCHEMA_MIGRATIONS: Record<number, MigrationStep> = {
       },
     };
   },
+  2: (state) => {
+    const rawProfile = (state[STORAGE_KEYS.PROFILE] as Record<string, unknown> | undefined) ?? {};
+    const legacyDraft = rawProfile['draft'] as Record<string, unknown> | null | undefined;
+    const legacySnapshots = Array.isArray(rawProfile['snapshots']) ? rawProfile['snapshots'] : [];
+
+    const drafts: Record<string, unknown>[] =
+      legacyDraft && typeof legacyDraft === 'object'
+        ? [
+            {
+              ...legacyDraft,
+              name:
+                typeof legacyDraft['name'] === 'string' ? legacyDraft['name'] : 'Primary Profile',
+              projectHighlights: Array.isArray(legacyDraft['projectHighlights'])
+                ? legacyDraft['projectHighlights']
+                : [],
+              preferredLocations: Array.isArray(legacyDraft['preferredLocations'])
+                ? legacyDraft['preferredLocations']
+                : [],
+              createdAt:
+                typeof legacyDraft['createdAt'] === 'string'
+                  ? legacyDraft['createdAt']
+                  : legacyDraft['updatedAt'],
+            },
+          ]
+        : [];
+
+    const activeDraftId = drafts[0] && typeof drafts[0]['id'] === 'string' ? drafts[0]['id'] : null;
+
+    const snapshots = legacySnapshots.map((s) => {
+      const snap = s as Record<string, unknown>;
+      return {
+        ...snap,
+        projectHighlights: Array.isArray(snap['projectHighlights'])
+          ? snap['projectHighlights']
+          : [],
+        preferredLocations: Array.isArray(snap['preferredLocations'])
+          ? snap['preferredLocations']
+          : [],
+        source: snap['source'] === 'naukri' ? 'naukri_confirmed' : 'manual',
+      };
+    });
+
+    return {
+      ...state,
+      [STORAGE_KEYS.PROFILE]: {
+        drafts,
+        activeDraftId,
+        snapshots,
+        sessions: [],
+        observations: [],
+      },
+    };
+  },
 };
 
 export interface InitializeStorageOptions {

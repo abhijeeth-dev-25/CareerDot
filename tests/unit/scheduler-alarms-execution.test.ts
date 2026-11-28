@@ -12,6 +12,7 @@ import {
 } from '@/src/features/scheduler/executor';
 import { TASK_HANDLERS } from '@/src/features/scheduler/handlers';
 import {
+  CURRENT_SCHEMA_VERSION,
   STORAGE_KEYS,
   StorageController,
   createBrowserStorageAdapter,
@@ -294,7 +295,7 @@ describe('scheduler alarm lifecycle, execution, and recovery', () => {
 
     const migrated = await initializeOrMigrateStorage(adapter, { now: NOW });
     expect(migrated.migratedSchema).toBe(true);
-    expect(migrated.meta.schemaVersion).toBe(2);
+    expect(migrated.meta.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
 
     const controller = new StorageController(adapter);
     const { scheduler } = await controller.getSchedulerState(NOW);

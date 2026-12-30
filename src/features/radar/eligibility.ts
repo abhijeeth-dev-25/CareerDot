@@ -147,6 +147,14 @@ export function evaluateJobEligibility(
       needsReview = true;
       reasons.push('Work arrangement is unknown; verify remote availability.');
     }
+  } else if (candidate.remotePreference === 'onsite_only') {
+    if (job.workArrangement === 'remote' || job.workArrangement === 'hybrid') {
+      hasIneligible = true;
+      reasons.push(`Work arrangement is ${job.workArrangement}, but preference is onsite-only.`);
+    } else if (job.workArrangement === 'unknown') {
+      needsReview = true;
+      reasons.push('Work arrangement is unknown; verify onsite availability.');
+    }
   }
 
   if (

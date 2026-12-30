@@ -70,6 +70,19 @@ function makeCandidate(
 }
 
 describe('Phase 06 Normalization, Eligibility, Matching & Duplicates', () => {
+  it('checks onsite-only preferences before recommending a job', () => {
+    const candidate = makeCandidate({ remotePreference: 'onsite_only' });
+    for (const workArrangement of ['remote', 'hybrid'] as const) {
+      const result = evaluateJobMatch(makeJob({ workArrangement }), candidate);
+      expect(result.eligibility.state).toBe('ineligible');
+      expect(result.recommended).toBe(false);
+    }
+    const unknown = evaluateJobMatch(makeJob({ workArrangement: 'unknown' }), candidate);
+    expect(unknown.eligibility.state).toBe('review_required');
+    expect(unknown.recommended).toBe(false);
+    expect(evaluateJobEligibility(makeJob(), candidate).state).toBe('eligible');
+  });
+
   it('normalizes skill aliases and prevents unsafe substring false positives', () => {
     expect(normalizeSkill('  React.js  ')).toBe('react');
     expect(skillsMatch('React.js', 'ReactJS')).toBe(true);

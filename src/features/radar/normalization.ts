@@ -202,7 +202,7 @@ export interface ParsedJobDescription {
 }
 
 const KNOWN_EXTRACTION_SKILLS: Array<{ label: string; pattern: RegExp }> = [
-  { label: 'React', pattern: /\b(?:react\.js|reactjs|react)\b(?!\s+native)/i },
+  { label: 'React', pattern: /\b(?:react\.js|reactjs|react)\b(?![\s-]+native\b)/i },
   { label: 'React Native', pattern: /\breact[\s-]+native\b/i },
   { label: 'Node.js', pattern: /\b(?:node\.js|nodejs|node\s+js)\b/i },
   { label: 'Express', pattern: /\b(?:express\.js|expressjs|express)\b/i },

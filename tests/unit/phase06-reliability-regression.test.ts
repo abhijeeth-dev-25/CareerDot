@@ -14,6 +14,16 @@ import {
 const NOW = new Date(2026, 10, 28, 10, 0, 0, 0);
 
 describe('Phase 06 Independent Reliability Regression Suite', () => {
+  it('only extracts standalone React when it is listed separately from React Native', () => {
+    for (const skill of ['React-Native', 'React Native', 'react-native']) {
+      expect(parsePastedJobDescription(skill).skills).toEqual(['React Native']);
+    }
+    expect(parsePastedJobDescription('React-Native and React.js').skills).toEqual([
+      'React',
+      'React Native',
+    ]);
+  });
+
   it('handles JD negation, preferred vs mandatory experience, internships with prior exp, contradictions, and node terminology', () => {
     // Freshers need not apply
     const negated = parsePastedJobDescription(

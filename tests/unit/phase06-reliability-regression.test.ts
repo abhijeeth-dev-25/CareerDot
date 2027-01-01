@@ -14,6 +14,18 @@ import {
 const NOW = new Date(2026, 10, 28, 10, 0, 0, 0);
 
 describe('Phase 06 Independent Reliability Regression Suite', () => {
+  it.each([
+    ['1.5 years experience required.', 1.5, undefined],
+    ['Minimum 0.5 years experience.', 0.5, undefined],
+    ['1.5+ years experience required.', 1.5, undefined],
+    ['1.5-2.5 years experience.', 1.5, 2.5],
+    ['100 years experience required.', undefined, undefined],
+  ])('parses complete numeric experience requirements: %s', (description, min, max) => {
+    const parsed = parsePastedJobDescription(description);
+    expect(parsed.minExperienceYears).toBe(min);
+    expect(parsed.maxExperienceYears).toBe(max);
+  });
+
   it('preserves explicit no-experience requirements and flags contradictory positive minimums', () => {
     const preferred = parsePastedJobDescription(
       'No prior experience required. 1+ years experience preferred.',

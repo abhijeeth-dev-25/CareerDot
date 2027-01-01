@@ -236,7 +236,7 @@ const PREFERRED_MODIFIER_RE =
 
 function extractExperienceSignals(text: string): ExperienceSignal[] {
   const signals: ExperienceSignal[] = [];
-  const lines = text.split(/[\n.;]+/);
+  const lines = text.split(/[\n;]+|(?<!\d)\.|\.(?!\d)/);
 
   for (const rawLine of lines) {
     const line = rawLine.trim();
@@ -244,7 +244,7 @@ function extractExperienceSignals(text: string): ExperienceSignal[] {
     const isPreferredOnly = PREFERRED_MODIFIER_RE.test(line);
 
     const rangeMatch = line.match(
-      /(\d{1,2})\s*(?:-|to|–)\s*(\d{1,2})\s*(?:\+?\s*)?(?:years?|yrs?)/i,
+      /(?<![\d.])(\d+(?:\.\d+)?)\s*(?:-|to|–)\s*(?<![\d.])(\d+(?:\.\d+)?)\s*(?:\+?\s*)?(?:years?|yrs?)/i,
     );
     if (rangeMatch) {
       const min = Number(rangeMatch[1]);
@@ -256,7 +256,7 @@ function extractExperienceSignals(text: string): ExperienceSignal[] {
     }
 
     const minPhraseMatch = line.match(
-      /(?:minimum(?:\s+of)?|at\s+least|min\.?)\s*(\d{1,2})\s*\+?\s*(?:years?|yrs?)/i,
+      /(?:minimum(?:\s+of)?|at\s+least|min\.?)\s*(?<![\d.])(\d+(?:\.\d+)?)\s*\+?\s*(?:years?|yrs?)/i,
     );
     if (minPhraseMatch) {
       const min = Number(minPhraseMatch[1]);
@@ -266,7 +266,7 @@ function extractExperienceSignals(text: string): ExperienceSignal[] {
       }
     }
 
-    const plusMatch = line.match(/(\d{1,2})\s*\+\s*(?:years?|yrs?)/i);
+    const plusMatch = line.match(/(?<![\d.])(\d+(?:\.\d+)?)\s*\+\s*(?:years?|yrs?)/i);
     if (plusMatch) {
       const min = Number(plusMatch[1]);
       if (!Number.isNaN(min) && min <= 60) {
@@ -276,7 +276,7 @@ function extractExperienceSignals(text: string): ExperienceSignal[] {
     }
 
     const reqYearsMatch = line.match(
-      /(\d{1,2})\s*(?:years?|yrs?)\s*(?:of\s+)?(?:professional\s+|relevant\s+|work\s+)?experience\s*(?:required|mandatory|needed)/i,
+      /(?<![\d.])(\d+(?:\.\d+)?)\s*(?:years?|yrs?)\s*(?:of\s+)?(?:professional\s+|relevant\s+|work\s+)?experience\s*(?:required|mandatory|needed)/i,
     );
     if (reqYearsMatch) {
       const min = Number(reqYearsMatch[1]);

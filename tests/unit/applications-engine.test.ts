@@ -34,6 +34,35 @@ async function seedJob(controller: StorageController, title = 'MERN Developer', 
 }
 
 describe('Phase 07 Application Tracker Engine, Reminders, Stats & Security', () => {
+  it('clears explicitly emptied application fields while preserving omitted fields', async () => {
+    const controller = new StorageController(createBrowserStorageAdapter());
+    await controller.initialize('system', NOW, true);
+    const job = await seedJob(controller, 'Clear Fields Role');
+    const { application } = await controller.createApplication(
+      {
+        jobId: job.id,
+        notes: 'Original notes',
+        nextAction: 'Follow up',
+        resumeReference: 'resume.pdf',
+        followUpDate: new Date(NOW.getTime() + 3600_000).toISOString(),
+      },
+      {},
+      NOW,
+    );
+    const { application: updated } = await controller.updateApplication(
+      { id: application.id, notes: '', nextAction: '', followUpDate: '' },
+      NOW,
+    );
+    expect(updated.notes).toBeUndefined();
+    expect(updated.nextAction).toBeUndefined();
+    expect(updated.followUpDate).toBeUndefined();
+    expect(updated.resumeReference).toBe('resume.pdf');
+    await controller.updateApplication({ id: application.id, resumeReference: '' }, NOW);
+    const stored = (await controller.getTrackerState(NOW)).applications[0];
+    expect(stored?.resumeReference).toBeUndefined();
+    expect(stored?.notes).toBeUndefined();
+  });
+
   it('supports application lifecycle, duplicate prevention, repeated status guard, skipping/reopening, and protected job deletion', async () => {
     const controller = new StorageController(createBrowserStorageAdapter());
     await controller.initialize('system', NOW, true);

@@ -2259,7 +2259,15 @@ export class StorageController {
         ].slice(-50);
       }
 
-      const { appliedAt: prevAppliedAt, ...existingWithoutAppliedAt } = existing;
+      const {
+        appliedAt: prevAppliedAt,
+        profileDraftId,
+        resumeReference,
+        nextAction,
+        followUpDate,
+        notes,
+        ...existingWithoutOptionalFields
+      } = existing;
       const appliedAt =
         nextStatus === 'preparing'
           ? input.appliedAt
@@ -2292,7 +2300,7 @@ export class StorageController {
       const schedulerChanged = nextSchedulerTasks.some((t, idx) => t !== scheduler.tasks[idx]);
 
       const updated = ApplicationRecordSchema.parse({
-        ...existingWithoutAppliedAt,
+        ...existingWithoutOptionalFields,
         status: nextStatus,
         source: input.source ?? existing.source,
         ...(appliedAt ? { appliedAt } : {}),
@@ -2300,36 +2308,36 @@ export class StorageController {
           ? input.profileDraftId
             ? { profileDraftId: input.profileDraftId }
             : {}
-          : existing.profileDraftId
-            ? { profileDraftId: existing.profileDraftId }
+          : profileDraftId
+            ? { profileDraftId }
             : {}),
         ...(input.resumeReference !== undefined
           ? input.resumeReference
             ? { resumeReference: input.resumeReference }
             : {}
-          : existing.resumeReference
-            ? { resumeReference: existing.resumeReference }
+          : resumeReference
+            ? { resumeReference }
             : {}),
         ...(input.nextAction !== undefined
           ? input.nextAction
             ? { nextAction: input.nextAction }
             : {}
-          : existing.nextAction
-            ? { nextAction: existing.nextAction }
+          : nextAction
+            ? { nextAction }
             : {}),
         ...(input.followUpDate !== undefined
           ? input.followUpDate
             ? { followUpDate: input.followUpDate }
             : {}
-          : existing.followUpDate
-            ? { followUpDate: existing.followUpDate }
+          : followUpDate
+            ? { followUpDate }
             : {}),
         ...(input.notes !== undefined
           ? input.notes
             ? { notes: input.notes }
             : {}
-          : existing.notes
-            ? { notes: existing.notes }
+          : notes
+            ? { notes }
             : {}),
         events: nextEvents,
         statusHistory: nextHistory,

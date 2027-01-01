@@ -34,6 +34,50 @@ async function seedJob(controller: StorageController, title = 'React Dev', compa
 }
 
 describe('Phase 07 Independent Application Tracker Reliability Regression Suite', () => {
+  it('preserves a custom reminder time when editing only an event title', async () => {
+    const controller = new StorageController(createBrowserStorageAdapter());
+    await controller.initialize('system', NOW, true);
+    const job = await seedJob(controller, 'Custom Reminder Role');
+    const { application } = await controller.createApplication(
+      { jobId: job.id, status: 'applied' },
+      {},
+      NOW,
+    );
+    const scheduledAt = new Date(NOW.getTime() + 3600_000).toISOString();
+    const reminderAt = new Date(NOW.getTime() + 1800_000).toISOString();
+    const { event } = await controller.addApplicationEvent(
+      {
+        applicationId: application.id,
+        kind: 'interview',
+        title: 'Original interview',
+        scheduledAt,
+        createReminder: true,
+        reminderAt,
+      },
+      NOW,
+    );
+    await controller.updateApplicationEvent(
+      { applicationId: application.id, eventId: event.id, title: 'Updated interview' },
+      NOW,
+    );
+    const task = (await controller.getSchedulerState(NOW)).scheduler.tasks.find(
+      (item) => item.id === event.reminderTaskId,
+    );
+    expect(task?.name).toBe('Updated interview');
+    expect(task?.runAt).toBe(reminderAt);
+    expect(task?.scheduleRevision).toBe(1);
+    const rescheduledAt = new Date(NOW.getTime() + 7200_000).toISOString();
+    await controller.updateApplicationEvent(
+      { applicationId: application.id, eventId: event.id, scheduledAt: rescheduledAt },
+      NOW,
+    );
+    const rescheduled = (await controller.getSchedulerState(NOW)).scheduler.tasks.find(
+      (item) => item.id === event.reminderTaskId,
+    );
+    expect(rescheduled?.runAt).toBe(rescheduledAt);
+    expect(rescheduled?.scheduleRevision).toBe(2);
+  });
+
   it('enforces truthful submission semantics for Preparing->Withdrawn/Rejected and status corrections', async () => {
     const controller = new StorageController(createBrowserStorageAdapter());
     await controller.initialize('system', NOW, true);

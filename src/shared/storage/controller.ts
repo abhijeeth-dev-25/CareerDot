@@ -2578,12 +2578,12 @@ export class StorageController {
                   }
                 : t,
             );
-          } else if (input.scheduledAt || input.title) {
+          } else if (nextScheduledAt !== existingEvent.scheduledAt) {
             const runAtDate = new Date(nextScheduledAt);
             if (Number.isNaN(runAtDate.getTime())) {
               throw new CareerDotStorageError('VALIDATION_FAILED', 'Invalid event timestamp.');
             }
-            if (input.scheduledAt && linked.enabled && runAtDate.getTime() <= now.getTime()) {
+            if (linked.enabled && runAtDate.getTime() <= now.getTime()) {
               throw new CareerDotStorageError(
                 'VALIDATION_FAILED',
                 'Rescheduled reminder date and time must be in the future.',
@@ -2603,6 +2603,12 @@ export class StorageController {
                     eligibleAfter: iso,
                     updatedAt: iso,
                   }
+                : t,
+            );
+          } else if (input.title !== undefined) {
+            nextSchedulerTasks = scheduler.tasks.map((t) =>
+              t.id === linked.id
+                ? { ...t, name: updatedEvent.title.slice(0, 120), updatedAt: iso }
                 : t,
             );
           }

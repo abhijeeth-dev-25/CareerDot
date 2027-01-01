@@ -311,7 +311,11 @@ export function parsePastedJobDescription(rawText: string): ParsedJobDescription
   const allSignals = extractExperienceSignals(text);
   const mandatorySignals = allSignals.filter((s) => !s.isPreferredOnly);
 
-  if (allSignals.length > 0 && mandatorySignals.length === 0) {
+  const conflictingNoPriorExp = noPriorExp && mandatorySignals.some((signal) => signal.min > 0);
+
+  if (noPriorExp && mandatorySignals.length === 0) {
+    minExperienceYears = 0;
+  } else if (allSignals.length > 0 && mandatorySignals.length === 0) {
     warnings.push(
       'Experience mentioned as preferred/non-mandatory; leaving mandatory experience unknown for review.',
     );
@@ -329,8 +333,6 @@ export function parsePastedJobDescription(rawText: string): ParsedJobDescription
   } else if (mandatorySignals.length === 1 && mandatorySignals[0]) {
     minExperienceYears = mandatorySignals[0].min;
     maxExperienceYears = mandatorySignals[0].max;
-  } else if (noPriorExp) {
-    minExperienceYears = 0;
   }
 
   let employmentType: EmploymentType = 'unknown';
@@ -372,6 +374,13 @@ export function parsePastedJobDescription(rawText: string): ParsedJobDescription
     maxExperienceYears = undefined;
     warnings.push(
       'Contradictory fresher eligibility statements detected; marked unknown for user review.',
+    );
+  } else if (conflictingNoPriorExp) {
+    fresherEligibility = 'unknown';
+    minExperienceYears = undefined;
+    maxExperienceYears = undefined;
+    warnings.push(
+      'Contradictory statements: no prior experience required alongside a positive minimum requirement.',
     );
   } else if (fresherRejected) {
     fresherEligibility = 'experienced_only';

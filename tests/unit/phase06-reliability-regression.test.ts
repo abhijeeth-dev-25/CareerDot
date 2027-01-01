@@ -14,6 +14,26 @@ import {
 const NOW = new Date(2026, 10, 28, 10, 0, 0, 0);
 
 describe('Phase 06 Independent Reliability Regression Suite', () => {
+  it('preserves explicit no-experience requirements and flags contradictory positive minimums', () => {
+    const preferred = parsePastedJobDescription(
+      'No prior experience required. 1+ years experience preferred.',
+    );
+    expect(preferred.minExperienceYears).toBe(0);
+    expect(preferred.fresherEligibility).toBe('explicit_fresher');
+  });
+
+  it('flags no-experience wording alongside mandatory positive minimums', () => {
+    const conflicting = parsePastedJobDescription(
+      'No prior experience required. 1 year experience required.',
+    );
+    expect(conflicting.minExperienceYears).toBeUndefined();
+    expect(conflicting.maxExperienceYears).toBeUndefined();
+    expect(conflicting.fresherEligibility).toBe('unknown');
+    expect(conflicting.warnings).toEqual(
+      expect.arrayContaining([expect.stringMatching(/contradictory/i)]),
+    );
+  });
+
   it('only extracts standalone React when it is listed separately from React Native', () => {
     for (const skill of ['React-Native', 'React Native', 'react-native']) {
       expect(parsePastedJobDescription(skill).skills).toEqual(['React Native']);
